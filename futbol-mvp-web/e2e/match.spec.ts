@@ -2,8 +2,9 @@
 //
 // Flujos del jugador: "Me anoto" en un toque con Deshacer, elegir cancha, el 409
 // por cancha llena, "No puedo ir" con quién entra, "Liberar y avisar al grupo",
-// el atrás con ?sheet=, deslizar para cerrar, el Menu de escritorio y el login
-// que vuelve al partido. Corre en Pixel 7 (Chromium) y en iPhone 14 (WebKit).
+// el atrás con ?sheet=, deslizar para cerrar, las fichas de jugador, el Menu de
+// escritorio y el login que vuelve al partido. Corre en Pixel 7 (Chromium) y en
+// iPhone 14 (WebKit).
 //
 // Necesita el backend con una base local, MATCH_SCREEN_ENABLED=all y
 // ONE_TAP_REGISTER_ENABLED=true, y los usuarios de scripts/e2e_seed_admin.py:
@@ -294,6 +295,77 @@ test.describe("Pantalla del partido", () => {
     await page.mouse.up();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/p/${m.id}$`));
+  });
+
+  test("Fichas: tocar a un jugador abre su ficha; quien organiza la ve desde el menú", async ({ page, browser }) => {
+    const m = await createMatch("Fichas", [["Cancha 1", 4]]);
+    const admin = await api(adminToken);
+    const adminReg = await call(admin, "POST", `/events/${m.id}/register`, {});
+    const guest = await call(admin, "POST", `/events/${m.id}/guests`, { guest_name: "Gabi Prueba" });
+    await admin.dispose();
+
+    // Jugador: la ficha abre directo y vive en ?sheet= (el atrás la cierra).
+    await page.goto(`/p/${m.id}`, { waitUntil: "domcontentloaded" });
+    const sheet = page.getByTestId("player-card-sheet");
+    const adminTile = page.getByTestId(`match-player-${adminReg.registration_id}`);
+    await expect(adminTile).toHaveAttribute("aria-haspopup", "dialog");
+    await adminTile.click();
+    await expect(sheet).toContainText("Admin E2E");
+    await expect(page).toHaveURL(new RegExp(`sheet=ficha-${adminReg.registration_id}`));
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/p/${m.id}$`));
+
+    // Un invitado: sin perfil y con quién lo invitó. Esc devuelve el foco al tile.
+    const guestTile = page.getByTestId(`match-player-${guest.registration_id}`);
+    await guestTile.click();
+    await expect(page.getByTestId("player-card-invited-by")).toContainText("Admin E2E");
+    await expect(sheet).toContainText("Invitado (sin perfil).");
+    await waitForAnimations(page);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(guestTile).toBeFocused();
+
+    // Me anoto con la cancha ya en caché: mi ficha vuelve a pedir la cancha (no dice "Perfil no disponible").
+    await page.getByTestId("match-register-btn").click();
+    await expect(page.getByTestId("match-my-status")).toHaveText("Estás en la Cancha 1");
+    await page.getByRole("button", { name: "Ver tu ficha" }).click();
+    await expect(sheet).toContainText("Jugador E2E");
+    // Cargada: el radar ("Perfil de juego") o, sin opt-in, el aviso de "perfiles de juego".
+    await expect(sheet).toContainText(/Perfil de juego|perfiles de juego/);
+    await expect(sheet).not.toContainText("Perfil no disponible");
+    const playerRegId = new URL(page.url()).searchParams.get("sheet")?.replace(/^ficha-/, "") || "";
+    expect(playerRegId).not.toBe("");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    // Un link a alguien que ya no está no abre nada y limpia la URL.
+    await page.goto(`/p/${m.id}?sheet=ficha-00000000-0000-4000-8000-000000000000`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("match-my-status")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/p/${m.id}$`));
+    await expect(sheet).toHaveCount(0);
+
+    // Quien organiza: el menú del jugador trae "Ver ficha" y "Quitar del partido".
+    const { baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = test.info().project.use;
+    const context = await browser.newContext({ baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+    await context.addInitScript((token) => {
+      localStorage.setItem("actorUserId", token);
+      localStorage.setItem("actor_id", token);
+    }, adminToken);
+    const organizer = await context.newPage();
+    await organizer.goto(`/p/${m.id}`, { waitUntil: "domcontentloaded" });
+    const playerTile = organizer.getByTestId(`match-player-${playerRegId}`);
+    await expect(playerTile).toHaveAttribute("aria-haspopup", "menu");
+    await playerTile.click();
+    await expect(organizer.getByRole("menuitem")).toHaveText(["Ver ficha", "Quitar del partido"]);
+    await organizer.getByTestId("menu-player-card").click();
+    await expect(organizer.getByTestId("player-card-sheet")).toContainText("Jugador E2E");
+    await expect(organizer).toHaveURL(new RegExp(`sheet=ficha-${playerRegId}`));
+    // Su propio lugar no tiene menú: la ficha abre directo.
+    await organizer.goBack();
+    await expect(organizer.getByTestId("player-card-sheet")).toHaveCount(0);
+    await expect(organizer.getByTestId(`match-player-${adminReg.registration_id}`)).toHaveAttribute("aria-label", "Ver tu ficha");
+    await context.close();
   });
 
   test("Menu: popover anclado en escritorio", async ({ page }) => {

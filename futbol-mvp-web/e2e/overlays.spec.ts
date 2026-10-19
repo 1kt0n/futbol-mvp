@@ -408,7 +408,7 @@ test.describe("Overlays", () => {
 
   // Pantalla del partido (1a). Solo con la API en MATCH_SCREEN_ENABLED=all; el
   // admin está anotado en el evento sembrado y puede compartir.
-  test("Partido nuevo: menú, Compartir, Invitar y ¿Liberás tu lugar?", async ({ page }) => {
+  test("Partido nuevo: menú, Compartir, Invitar, ficha y ¿Liberás tu lugar?", async ({ page }) => {
     const config = await (await fetch(`${API_URL}/config`)).json();
     test.skip(config.matchScreen !== "all", "La API no tiene MATCH_SCREEN_ENABLED=all.");
     await page.goto(`/p/${seed.eventId}`, { waitUntil: "domcontentloaded" });
@@ -417,6 +417,7 @@ test.describe("Overlays", () => {
       { name: "Menú del partido", trigger: (p: Page) => p.getByTestId("match-menu-btn"), cta: (p: Page) => p.getByRole("menuitem").last() },
       { name: "Compartir", trigger: (p: Page) => p.getByTestId("match-share-chip"), cta: (p: Page) => p.getByTestId("share-whatsapp-btn") },
       { name: "Sumar invitado", trigger: (p: Page) => p.getByTestId("match-guest-btn"), cta: (p: Page) => p.getByTestId("guest-submit-btn") },
+      { name: "Ficha del jugador", trigger: (p: Page) => p.getByTestId(`match-player-${seed.registrationId}`), cta: (p: Page) => p.getByRole("button", { name: "Cerrar", exact: true }) },
       { name: "¿Liberás tu lugar?", trigger: (p: Page) => p.getByTestId("match-leave-btn"), cta: (p: Page) => p.getByTestId("leave-confirm-btn") },
     ]) await checkOverlay(page, c);
   });

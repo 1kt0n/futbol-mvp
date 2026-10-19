@@ -4,7 +4,7 @@
 import { Link } from "react-router-dom";
 import { cn } from "../../design/cn.js";
 import { clock, hourLabel, longDay, shortDate, spotsLeftSentence, topTitle } from "./format.js";
-import { displayName, firstName } from "./matchLogic.js";
+import { displayName, firstName, playerTapAction } from "./matchLogic.js";
 
 export function MatchTopBar({ event, otherEvents, menuRef, menuOpen, onMenu }) {
   return (
@@ -137,7 +137,9 @@ export function PromotionBanner({ court, event, onDismiss }) {
   );
 }
 
-function PlayerTile({ player, isMe, mineGuest, onTap }) {
+// action: "menu" (lo puedo sacar: el menú trae "Ver ficha"), "card" (abre la
+// ficha directo) o null (un externo que no puedo sacar: no es botón).
+function PlayerTile({ player, isMe, mineGuest, action, onTap }) {
   const label = isMe ? "Vos" : player.type === "GUEST" ? firstName(player.name) || "Invitado" : displayName(player.name);
   const sub =
     player.type === "GUEST"
@@ -155,13 +157,22 @@ function PlayerTile({ player, isMe, mineGuest, onTap }) {
       {sub ? <small className="truncate text-xs text-white/55">{sub}</small> : null}
     </>
   );
-  if (!onTap) return <div className={className}>{content}</div>;
+  const testId = `match-player-${player.registration_id}`;
+  if (!action) {
+    return (
+      <div className={className} data-testid={testId}>
+        {content}
+      </div>
+    );
+  }
+  const menu = action === "menu";
   return (
     <button
       type="button"
       onClick={(e) => onTap(e.currentTarget)}
-      aria-haspopup="menu"
-      aria-label={`${label}: opciones`}
+      aria-haspopup={menu ? "menu" : "dialog"}
+      aria-label={menu ? `${label}: opciones` : isMe ? "Ver tu ficha" : `Ver ficha de ${label}`}
+      data-testid={testId}
       className={cn(className, "focus-ring hover:bg-white/10")}
     >
       {content}
@@ -169,7 +180,7 @@ function PlayerTile({ player, isMe, mineGuest, onTap }) {
   );
 }
 
-export function CourtCard({ court, viewerId, isMine, canRegister, busy, onPickSlot, onPlayer, canRemovePlayer }) {
+export function CourtCard({ court, viewerId, isMine, canRegister, busy, onPickSlot, onPlayer, onPlayerCard, canRemovePlayer }) {
   const free = Math.max(0, court.capacity - court.occupied);
   const showSlot = court.is_open && free > 0;
   return (
@@ -190,15 +201,19 @@ export function CourtCard({ court, viewerId, isMine, canRegister, busy, onPickSl
         ) : null}
       </div>
       <div className="grid grid-cols-2 gap-1.5">
-        {court.players.map((p) => (
-          <PlayerTile
-            key={p.registration_id}
-            player={p}
-            isMe={p.type === "USER" && p.user_id === viewerId}
-            mineGuest={p.type === "GUEST" && p.created_by_user_id === viewerId}
-            onTap={canRemovePlayer(p) ? (anchor) => onPlayer(p, court, anchor) : null}
-          />
-        ))}
+        {court.players.map((p) => {
+          const action = playerTapAction(p, canRemovePlayer(p));
+          return (
+            <PlayerTile
+              key={p.registration_id}
+              player={p}
+              isMe={p.type === "USER" && p.user_id === viewerId}
+              mineGuest={p.type === "GUEST" && p.created_by_user_id === viewerId}
+              action={action}
+              onTap={action === "menu" ? (anchor) => onPlayer(p, court, anchor) : () => onPlayerCard(p)}
+            />
+          );
+        })}
         {showSlot && canRegister ? (
           <button
             type="button"

@@ -4,12 +4,14 @@ import AuthLayout from "./features/auth/AuthLayout.jsx";
 import BrandHero from "./features/auth/BrandHero.jsx";
 import AuthFlowCard, { InstallPwaButton } from "./features/auth/AuthFlowCard.jsx";
 import { can } from "./permissions/can.js";
-import AttributeRadar from "./components/AttributeRadar.jsx";
 import { handleAuthFailure, notifyActorChanged } from "./authSession.js";
 import { cn } from "./design/cn.js";
-import { Dialog, Sheet, toast } from "./design/ui/overlay/index.js";
+import { Dialog, toast } from "./design/ui/overlay/index.js";
 import { usePullToRefresh } from "./design/usePullToRefresh.js";
 import { pickNextEvent } from "./features/match/pickNextEvent.js";
+import { InvitedByChip, PlayerCardSheet } from "./features/playerCard/PlayerCardSheet.jsx";
+import { PLAYER_LEVEL_LABELS, initials } from "./features/playerCard/playerLabels.js";
+import { usePlayerCards } from "./features/playerCard/usePlayerCards.js";
 
 const API_BASE = (
   import.meta.env.VITE_API_URL ||
@@ -17,11 +19,6 @@ const API_BASE = (
   ""
 ).trim(); // default: same-origin
 const BRAND_LOGO_URL = "/tercertiempo_escudo_3d.png";
-const PLAYER_LEVEL_LABELS = {
-  INICIAL: "Inicial",
-  RECREATIVO: "Recreativo",
-  COMPETITIVO: "Competitivo",
-};
 const LEVEL_RING = {
   INICIAL: "ring-2 ring-blue-400",
   RECREATIVO: "ring-2 ring-emerald-400",
@@ -35,7 +32,6 @@ const ATTRIBUTE_LABELS = {
   ATAQUE: "Ataque",
   FAIRPLAY: "Fair Play",
 };
-const PLAYER_CARD_CACHE_TTL_MS = 60_000;
 
 // -------- Actor helpers --------
 function getActorId() {
@@ -86,13 +82,6 @@ function shortName(name = "") {
   return n.length > 20 ? `${n.slice(0, 20)}…` : n;
 }
 
-function initials(name = "") {
-  const parts = String(name).trim().split(/\s+/).filter(Boolean);
-  const a = parts[0]?.[0] || "?";
-  const b = parts.length > 1 ? parts[parts.length - 1][0] : "";
-  return (a + b).toUpperCase();
-}
-
 // -------- API --------
 async function apiFetch(path, { method = "GET", body, actorOverride } = {}) {
   const actor = String(actorOverride ?? getActorId()).trim();
@@ -133,6 +122,9 @@ async function apiFetch(path, { method = "GET", body, actorOverride } = {}) {
 
   return data;
 }
+
+// Fichas de jugador de una cancha (usePlayerCards).
+const fetchPlayerCards = (eventId, courtId) => apiFetch(`/events/${eventId}/courts/${courtId}/player-cards`);
 
 async function apiFetchPublic(path, { method = "GET", body } = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -235,150 +227,6 @@ function StatPill({ label, value, tone = "neutral" }) {
   );
 }
 
-// Indicador de "forma" (M2): tendencia reciente del jugador.
-function FormArrow({ form }) {
-  if (!form || form === "flat") return null;
-  const up = form === "up";
-  return (
-    <span
-      title={up ? "En alza" : "En baja"}
-      className={cn(
-        "text-xs font-bold",
-        up ? "text-emerald-300" : "text-rose-300"
-      )}
-    >
-      {up ? "▲" : "▼"}
-    </span>
-  );
-}
-
-function PlayerCardModal({ open, onClose, loading, error, selectedPlayer, cardData }) {
-  if (!open) return null;
-  return (
-    <PlayerCardSheet
-      onClose={onClose}
-      loading={loading}
-      error={error}
-      selectedPlayer={selectedPlayer}
-      cardData={cardData}
-    />
-  );
-}
-
-function PlayerCardSheet({ onClose, loading, error, selectedPlayer, cardData }) {
-  const name = cardData?.full_name || cardData?.guest_name || selectedPlayer?.name || "Jugador";
-  const avatarUrl = selectedPlayer?.avatar_url || null;
-  const isGuest = (cardData?.subject_type || selectedPlayer?.type) === "GUEST";
-  const level = cardData?.player_level || selectedPlayer?.player_level || null;
-
-  let message = "";
-  if (!cardData?.participates) {
-    if (cardData?.reason === "VIEWER_OPT_OUT") {
-      message = "Para ver perfiles de juego tenes que activar 'Participar del perfil de juego' en tu perfil.";
-    } else if (cardData?.reason === "TARGET_OPT_OUT") {
-      message = "Este jugador no participa del Perfil de Juego.";
-    } else if (cardData?.reason === "GUEST" || isGuest) {
-      message = "Invitado (sin perfil).";
-    } else if (!loading && !error) {
-      message = "Perfil no disponible en este momento.";
-    }
-  }
-
-  const title = (
-    <span className="flex items-center gap-3">
-      {avatarUrl ? (
-        <img src={avatarUrl} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover ring-2 ring-white/10" />
-      ) : (
-        <span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/10 text-sm font-bold text-white">
-          {initials(name)}
-        </span>
-      )}
-      <span className="min-w-0 truncate">{name}</span>
-    </span>
-  );
-  const subtitle = isGuest ? (
-    <InvitedByChip
-      name={cardData?.invited_by_name || selectedPlayer?.created_by_name}
-      className="text-[11px]"
-      data-testid="player-card-invited-by"
-    />
-  ) : level ? (
-    <span className={cn(
-      "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold",
-      level === "COMPETITIVO" ? "border-amber-400/30 bg-amber-400/10 text-amber-200" :
-      level === "RECREATIVO"  ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200" :
-                                "border-blue-400/30 bg-blue-400/10 text-blue-200"
-    )}>
-      {PLAYER_LEVEL_LABELS[level] || level}
-    </span>
-  ) : null;
-
-  return (
-    <Sheet open onClose={onClose} title={title} subtitle={subtitle} testId="player-card-sheet">
-      {loading ? (
-        <div className="space-y-2">
-          <div className="skeleton h-4 w-3/4 rounded-lg" />
-          <div className="skeleton h-4 w-1/2 rounded-lg" />
-          <div className="skeleton h-16 w-full rounded-2xl" />
-        </div>
-      ) : null}
-
-      {error ? (
-        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-100">
-          {error}
-        </div>
-      ) : null}
-
-      {!loading && !error && cardData?.participates ? (
-        <div className="space-y-3">
-          <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-white/50">Perfil de juego</div>
-
-            {/* Radar de atributos (M5) */}
-            <div className="mt-2">
-              <AttributeRadar profile={cardData?.attribute_profile} size={220} />
-            </div>
-
-            <div className="mt-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/80">
-              {cardData?.rating?.calibrating ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
-                    En calibración
-                  </span>
-                  <span className="text-white/60">
-                    {`${cardData?.rating?.votes ?? 0} de ${cardData?.rating?.min_voters ?? 3} votos`}
-                  </span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-amber-200">
-                    {`⭐ ${Number(cardData?.rating?.score ?? cardData?.rating?.avg ?? 0).toFixed(1)}`}
-                  </span>
-                  <FormArrow form={cardData?.rating?.form} />
-                  <span className="text-white/60">
-                    {`${cardData?.rating?.votes ?? 0} voto${(cardData?.rating?.votes ?? 0) === 1 ? "" : "s"}`}
-                  </span>
-                  {cardData?.rating?.suggested_level ? (
-                    <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-sky-200">
-                      {PLAYER_LEVEL_LABELS[cardData.rating.suggested_level] || cardData.rating.suggested_level}
-                    </span>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {!loading && !error && !cardData?.participates && message ? (
-        <div className="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-white/70">
-          {message}
-        </div>
-      ) : null}
-    </Sheet>
-  );
-}
-
 // ── Skeleton shimmer card ──────────────────────────────────────────────────
 function SkeletonCourtCard() {
   return (
@@ -395,25 +243,6 @@ function SkeletonCourtCard() {
 }
 
 // ── Individual avatar slot ─────────────────────────────────────────────────
-// Chip que identifica a un invitado con quien lo anotó.
-// El problema que resuelve: sin esto un invitado es solo un nombre suelto y nadie
-// sabe de quién viene.
-function InvitedByChip({ name, className, ...rest }) {
-  return (
-    <span
-      {...rest}
-      className={cn(
-        "inline-flex max-w-full items-center gap-1 rounded-full border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-200",
-        className
-      )}
-      title={name ? `Invitado de ${name}` : "Invitado"}
-    >
-      <span className="shrink-0 opacity-60">Invitado de</span>
-      <span className="truncate">{name || "alguien sin registrar"}</span>
-    </span>
-  );
-}
-
 function AvatarSlot({ player, canRegister, courtId, isFirstEmpty, isAdmin, dragRef, onRegisterSelf, onPlayerClick }) {
   if (player) {
     const ringClass = LEVEL_RING[player.player_level] || "ring-1 ring-white/15";
@@ -688,11 +517,9 @@ export default function App() {
 
   // Pending ratings
   const [pendingRatingsCount, setPendingRatingsCount] = useState(0);
-  const [playerCardsByCourt, setPlayerCardsByCourt] = useState({});
   const [playerCardOpen, setPlayerCardOpen] = useState(false);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
-  const [playerCardLoading, setPlayerCardLoading] = useState(false);
-  const [playerCardError, setPlayerCardError] = useState("");
+  const playerCards = usePlayerCards(data?.event?.id, fetchPlayerCards);
 
   // Drag & drop ref (admin only)
   const dragRef = useRef(null);
@@ -1166,40 +993,6 @@ export default function App() {
     }
   }
 
-  async function loadPlayerCardsForCourt(courtId, { force = false } = {}) {
-    if (!event?.id || !courtId) return null;
-
-    const cached = playerCardsByCourt[courtId];
-    const now = Date.now();
-    if (!force && cached && now - cached.fetchedAt < PLAYER_CARD_CACHE_TTL_MS) {
-      return cached;
-    }
-
-    setPlayerCardLoading(true);
-    setPlayerCardError("");
-    try {
-      const res = await apiFetch(`/events/${event.id}/courts/${courtId}/player-cards`);
-      const cards = res?.cards || [];
-      const cardsByRegistration = {};
-      cards.forEach((card) => {
-        cardsByRegistration[card.registration_id] = card;
-      });
-
-      const next = {
-        fetchedAt: now,
-        viewerOptIn: !!res?.viewer?.ranking_opt_in,
-        cardsByRegistration,
-      };
-      setPlayerCardsByCourt((prev) => ({ ...prev, [courtId]: next }));
-      return next;
-    } catch (e) {
-      setPlayerCardError(e.message || "No se pudo cargar el perfil del jugador.");
-      return null;
-    } finally {
-      setPlayerCardLoading(false);
-    }
-  }
-
   async function handleOpenPlayerCard(courtId, player) {
     setSelectedPlayer({
       court_id: courtId,
@@ -1209,17 +1002,14 @@ export default function App() {
       player_level: player.player_level || null,
       avatar_url: player.avatar_url || null,
     });
-    setPlayerCardError("");
     setPlayerCardOpen(true);
-    await loadPlayerCardsForCourt(courtId);
+    await playerCards.load(courtId, { registrationId: player.registration_id });
   }
 
+  // Otro partido: se cierra la ficha (el caché de usePlayerCards se vacía solo).
   useEffect(() => {
-    setPlayerCardsByCourt({});
     setPlayerCardOpen(false);
     setSelectedPlayer(null);
-    setPlayerCardLoading(false);
-    setPlayerCardError("");
   }, [data?.event?.id]);
 
   // -------- Login screen --------
@@ -1297,8 +1087,8 @@ export default function App() {
     ? courts.reduce((n, c) => n + c.players.filter((p) => p.type === "GUEST" && p.created_by_user_id === viewerId).length, 0)
     : 0;
   const guestLimitReached = !canManageReg && myGuestCount >= guestLimit;
-  const selectedCardData = selectedPlayer
-    ? playerCardsByCourt[selectedPlayer.court_id]?.cardsByRegistration?.[selectedPlayer.registration_id] || null
+  const selectedCard = selectedPlayer
+    ? playerCards.view(selectedPlayer.court_id, selectedPlayer.registration_id)
     : null;
 
   return (
@@ -1599,13 +1389,13 @@ export default function App() {
     </div>
 
     {/* Hojas y diálogos: van por portal a #overlay-root (src/design/ui/overlay) */}
-    <PlayerCardModal
+    <PlayerCardSheet
       open={playerCardOpen}
       onClose={() => setPlayerCardOpen(false)}
-      loading={playerCardLoading}
-      error={playerCardError}
+      loading={selectedCard?.loading || false}
+      error={selectedCard?.error || ""}
       selectedPlayer={selectedPlayer}
-      cardData={selectedCardData}
+      cardData={selectedCard?.cardData || null}
     />
 
     {/* Confirmar baja (propia, de un invitado o de otro jugador) */}

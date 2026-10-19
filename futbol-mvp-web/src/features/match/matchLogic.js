@@ -96,6 +96,43 @@ export function canRemove(player, court, data, permissions) {
   return Boolean(viewer.is_event_captain);
 }
 
+// La ficha de un jugador va en la URL como ?sheet=ficha-<registration_id>.
+const CARD_SHEET_PREFIX = "ficha-";
+
+export function cardSheetName(registrationId) {
+  return `${CARD_SHEET_PREFIX}${registrationId}`;
+}
+
+/** El registration_id de ?sheet=ficha-<id>, o null si la hoja abierta es otra. */
+export function cardSheetRegistration(sheet) {
+  if (typeof sheet !== "string" || !sheet.startsWith(CARD_SHEET_PREFIX)) return null;
+  return sheet.slice(CARD_SHEET_PREFIX.length) || null;
+}
+
+/** El jugador de esa inscripción y su cancha (solo los confirmados en una cancha), o null. */
+export function findCourtPlayer(courts = [], registrationId) {
+  if (!registrationId) return null;
+  for (const court of courts) {
+    const player = (court.players || []).find((p) => p.registration_id === registrationId);
+    if (player) return { player, court };
+  }
+  return null;
+}
+
+/** Los externos (sin cuenta) no tienen ficha: el endpoint solo devuelve USER y GUEST. */
+export function hasPlayerCard(player) {
+  return player?.type === "USER" || player?.type === "GUEST";
+}
+
+/**
+ * Qué hace tocar a un jugador de una cancha: el menú si lo puedo sacar (ahí está
+ * "Ver ficha"), la ficha directo si no, o nada (un externo que no puedo sacar).
+ */
+export function playerTapAction(player, removable) {
+  if (removable) return "menu";
+  return hasPlayerCard(player) ? "card" : null;
+}
+
 /** Mis invitados (no cancelados) en el partido: en canchas y en la espera. */
 export function myGuests(data) {
   const me = data?.viewer?.user_id;

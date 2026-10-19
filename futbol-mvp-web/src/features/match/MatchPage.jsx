@@ -4,14 +4,18 @@
 //   trae "Deshacer". Tocar "Libre" en una cancha elige esa cancha.
 // - "No puedo ir" pregunta quién toma el lugar; a menos de 24 h, avisa al grupo.
 // - Compartir, Invitar y la baja viven en ?sheet= (el atrás de Android los cierra).
+// - Tocar a un jugador abre su ficha (?sheet=ficha-<registration_id>); quien puede
+//   sacarlo ve antes un menú con "Ver ficha" y "Quitar del partido".
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { cn } from "../../design/cn.js";
 import { Menu, toast, useSheetParam } from "../../design/ui/overlay/index.js";
 import { usePullToRefresh } from "../../design/usePullToRefresh.js";
 import { canAccessAdmin } from "../../permissions/can.js";
 import ActionBar from "../../shell/ActionBar.jsx";
+import { PlayerCardSheet } from "../playerCard/PlayerCardSheet.jsx";
+import { usePlayerCards } from "../playerCard/usePlayerCards.js";
 import {
   addGuest,
   cancelRegistration,
@@ -19,15 +23,20 @@ import {
   getMatch,
   getNotifications,
   getOpenEvents,
+  getPlayerCards,
   register,
 } from "./api.js";
 import { courtPhrase, ordinal, spotsLeftSentence } from "./format.js";
 import {
   canManage,
   canRemove,
+  cardSheetName,
+  cardSheetRegistration,
   countedCourts,
+  findCourtPlayer,
   firstFreeCourt,
   firstName,
+  hasPlayerCard,
   isLate,
   matchPhase,
   myGuests,
@@ -157,6 +166,24 @@ export default function MatchPage({ eventId }) {
 
   const { pullY, handlers: pullHandlers } = usePullToRefresh(load);
 
+  // Ficha del jugador (?sheet=ficha-<registration_id>). Se busca en todas las
+  // canchas: si cambió de cancha, se carga la nueva.
+  const cards = usePlayerCards(eventId, getPlayerCards);
+  const loadCards = cards.load;
+  const cardRegistrationId = cardSheetRegistration(sheets.current);
+  const cardTarget = cardRegistrationId ? findCourtPlayer(courts, cardRegistrationId) : null;
+  const cardCourtId = cardTarget && hasPlayerCard(cardTarget.player) ? cardTarget.court.court_id : null;
+  // Antes de pintar: así la hoja abre con el esqueleto y no con "Perfil no disponible".
+  // Con la cancha en caché pero sin este jugador (entró después), se vuelve a pedir.
+  useLayoutEffect(() => {
+    if (cardCourtId) loadCards(cardCourtId, { registrationId: cardRegistrationId });
+  }, [cardCourtId, cardRegistrationId, loadCards]);
+  // Con los datos cargados, una ficha de alguien que no está (se bajó, link viejo) no se abre.
+  const cardMissing = Boolean(data && cardRegistrationId && !cardCourtId);
+  useEffect(() => {
+    if (cardMissing) sheets.close();
+  }, [cardMissing, sheets]);
+
   // Cerrada la baja por cualquier camino (también el atrás), el paso "Listo" no vuelve con el adelante.
   const leaveSheetOpen = sheets.isOpen("baja");
   useEffect(() => {
@@ -215,6 +242,10 @@ export default function MatchPage({ eventId }) {
     const anyOpen = countedCourts(courts).find((c) => c.is_open);
     if (anyOpen) return doRegister({ court_id: anyOpen.court_id, if_full: "waitlist" });
     return undefined;
+  }
+
+  function openPlayerCard(player) {
+    sheets.open(cardSheetName(player.registration_id));
   }
 
   function pickSlot(court) {
@@ -373,6 +404,7 @@ export default function MatchPage({ eventId }) {
   const leaveTaker = mine.kind === "confirmed" ? whoTakesSpot(data, mine.court, mine.registrationId) : null;
   const removeTaker = removeTarget?.court ? whoTakesSpot(data, removeTarget.court, removeTarget.player.registration_id) : null;
   const canRemovePlayer = (court) => (player) => canRemove(player, court, data, permissions);
+  const cardView = cardCourtId ? cards.view(cardCourtId, cardRegistrationId) : null;
 
   const matchMenuItems = [
     { label: "Compartir", onSelect: () => sheets.open("compartir"), testId: "menu-share" },
@@ -396,6 +428,9 @@ export default function MatchPage({ eventId }) {
   const playerMenuItems =
     menu?.kind === "player"
       ? [
+          ...(menu.court && hasPlayerCard(menu.player)
+            ? [{ label: "Ver ficha", onSelect: () => openPlayerCard(menu.player), testId: "menu-player-card" }]
+            : []),
           {
             label: menu.court ? "Quitar del partido" : "Sacar de la espera",
             tone: "danger",
@@ -472,6 +507,7 @@ export default function MatchPage({ eventId }) {
               playerAnchorRef.current = anchor;
               setMenu({ kind: "player", player, court: c });
             }}
+            onPlayerCard={openPlayerCard}
             canRemovePlayer={canRemovePlayer(court)}
           />
         ))}
@@ -555,6 +591,15 @@ export default function MatchPage({ eventId }) {
         onAccept={acceptAlternative}
         onWaitlist={joinWaitlistFromDialog}
         onCancel={() => setCourtFull(null)}
+      />
+      <PlayerCardSheet
+        open={Boolean(cardCourtId)}
+        onClose={sheets.close}
+        history={sheets.history}
+        selectedPlayer={cardTarget?.player || null}
+        loading={cardView?.loading || false}
+        error={cardView?.error || ""}
+        cardData={cardView?.cardData || null}
       />
       <RemoveDialog
         target={removeTarget}

@@ -27,6 +27,12 @@ export const cancelRegistration = (registrationId, intent) =>
     headers: WRITE,
   });
 
+/** Fichas de los jugadores de una cancha (usePlayerCards). Sin red, el texto de siempre. */
+export const getPlayerCards = (eventId, courtId) =>
+  apiFetch(`/events/${eventId}/courts/${courtId}/player-cards`).catch((e) => {
+    throw isNetworkError(e) ? new Error(NETWORK_ERROR) : e;
+  });
+
 export function isNetworkError(e) {
   return e && e.status === undefined && e.name === "TypeError";
 }

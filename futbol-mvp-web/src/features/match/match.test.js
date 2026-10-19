@@ -2,14 +2,19 @@ import { describe, expect, it } from "vitest";
 import { clock, courtPhrase, hourLabel, ordinal, shortDate, slotTitle, spotsLeftSentence, topTitle } from "./format.js";
 import {
   canRemove,
+  cardSheetName,
+  cardSheetRegistration,
   countedCourts,
   displayName,
+  findCourtPlayer,
   firstFreeCourt,
+  hasPlayerCard,
   isLate,
   matchPhase,
   myGuests,
   myState,
   summarize,
+  playerTapAction,
   takerLabel,
   whoTakesSpot,
 } from "./matchLogic.js";
@@ -110,6 +115,30 @@ describe("matchLogic", () => {
     expect(canRemove(other, c1, data, [])).toBe(true); // capitán de esa cancha
     expect(canRemove(other, court("2"), data, [])).toBe(false);
     expect(canRemove(myGuest, court("2"), data, [])).toBe(true);
+  });
+
+  it("ficha del jugador: ?sheet=ficha-<id>, dónde está y qué hace el toque", () => {
+    expect(cardSheetName("r9")).toBe("ficha-r9");
+    expect(cardSheetRegistration("ficha-r9")).toBe("r9");
+    expect(cardSheetRegistration("ficha-")).toBe(null);
+    expect(cardSheetRegistration("invitar")).toBe(null);
+    expect(cardSheetRegistration(null)).toBe(null);
+
+    const juan = { registration_id: "r1", type: "USER", name: "Juan" };
+    const c1 = court("1", { players: [juan] });
+    const c2 = court("2", { players: [{ registration_id: "r2", type: "GUEST", name: "Gabi" }] });
+    expect(findCourtPlayer([c1, c2], "r1")).toEqual({ player: juan, court: c1 });
+    expect(findCourtPlayer([c1, c2], "r2").court).toBe(c2);
+    // La espera no está en una cancha, y un id viejo no aparece.
+    expect(findCourtPlayer([c1, c2], "w1")).toBe(null);
+    expect(findCourtPlayer([c1, c2], null)).toBe(null);
+
+    const ext = { type: "EXTERNAL", name: "Sin cuenta" };
+    expect([juan, { type: "GUEST" }, ext].map(hasPlayerCard)).toEqual([true, true, false]);
+    expect(playerTapAction(juan, false)).toBe("card");
+    expect(playerTapAction(juan, true)).toBe("menu");
+    expect(playerTapAction(ext, true)).toBe("menu");
+    expect(playerTapAction(ext, false)).toBe(null);
   });
 
   it("mis invitados y la fase", () => {
