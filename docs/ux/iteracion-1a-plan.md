@@ -490,7 +490,7 @@ Menores arreglados:
 
 ## Pendientes
 
-- **Fichas de jugador con puntaje en la pantalla nueva:** hoy están en la Vista clásica.
+- ~~**Fichas de jugador con puntaje en la pantalla nueva.**~~ Hechas en local el 19/10: ver [`iteracion-1a-fichas-plan.md`](iteracion-1a-fichas-plan.md).
 - **El atrás con el `⋯` o un diálogo de respuesta abierto** sale de la pantalla: no van en la URL.
 - **Probar en un iPhone y un Android reales:**
   - el gesto de deslizar con el dedo (en Playwright se probó con mouse);

@@ -8,6 +8,7 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 
 - **En producción:** 0a (bajas propias, espera, menús), migración 020, 0c (finalizar solo, prendido a 240 min), barra inferior (1b, adelantada), 0d (Repetir por franja) y 0b (hojas, diálogos, menús y avisos en una sola primitiva, desde el 18/10).
 - **Deployada y apagada:** 1a (pantalla del partido `/p/:id`, "Me anoto" de un toque), en producción desde el 19/10 (`609e836`) detrás de dos flags apagados: la gente todavía no la ve. Ver "1a" abajo.
+- **Hecho en local, sin pushear:** las fichas de jugador con puntaje también en `/p/:id` (también detrás de los flags de la 1a). Ver "1a · fichas en `/p/:id`" abajo.
 - **Lo próximo del plan:** prender los flags de la 1a (primero admins, después todos) → 2 (ciclo semanal) → 3b-1 (Claro y Oscuro a mano). Probar la 0b y la 1a en un iPhone real.
 - **Medición:** el **31/10** correr la consulta `SEGUIMIENTO` de [`consultas-comportamiento.sql`](consultas-comportamiento.sql) y comparar contra las metas de abajo.
 
@@ -56,6 +57,24 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 - Navegador a 375 px con jugador y admin de prueba.
 - Una revisión independiente: 10 hallazgos, arreglados.
 - Detalle en [`iteracion-1a-plan.md`](iteracion-1a-plan.md).
+
+### 1a · fichas en `/p/:id` (19/10, en local, sin pushear)
+
+**Qué cambia** (con la pantalla del partido prendida):
+- Tocar a un jugador de una cancha abre su ficha (nivel, radar y puntaje) en una hoja con `?sheet=ficha-<registration_id>`. El atrás la cierra, y se puede deslizar.
+- Quien puede sacarlo (organizador, capitán de esa cancha o quien lo invitó) ve primero el menú: **Ver ficha** · Quitar del partido.
+- Los externos y la lista de espera no tienen ficha.
+- **La Home no cambia:** la ficha salió a `src/features/playerCard/` y se ve igual (mismo HTML, verificado).
+
+**Commits:** `8920910` (código y tests) y los docs. Plan, desvíos y verificación en [`iteracion-1a-fichas-plan.md`](iteracion-1a-fichas-plan.md).
+
+**Verificación:**
+- vitest 57/57; lint sin errores nuevos; build OK.
+- `e2e:match` 18/18 y `e2e:overlays` 20/20 en Pixel 7 + iPhone 14.
+- Navegador a 375 px.
+- Una revisión independiente: 1 bug (la ficha de quien entró después de cargar la cancha decía "Perfil no disponible") y 2 menores, arreglados.
+
+**Para publicarla:** push. No hay flag propio ni migración: se ve donde ya se ve `/p/:id`.
 
 **Para prenderla** (detalle en el plan, "Cómo prenderlo"):
 1. ~~Push.~~ Hecho: `/config` da `matchScreen:"off"`.
@@ -137,6 +156,11 @@ Condicionadas a los datos: **3a** (mover entre canchas), **5** (partido fijo que
   2. `E2E_WEB_URL=… E2E_API_URL=… E2E_ADMIN_PHONE=… E2E_ADMIN_PIN=… E2E_PLAYER_PHONE=… E2E_PLAYER_PIN=… npm run e2e:match`. Al terminar, finaliza los partidos que creó.
   - Con la pantalla nueva prendida, `/` va a `/p/:id`: los specs que usan la Home vieja entran por `/?vista=clasica` (`overlays`, `events-flow`).
   - `tests/test_match_1a.py` corre con `UX_1A_DB_TEST=1` y `DATABASE_URL` local.
+  - **WebKit (iPhone 14) y Google Fonts:** `index.css` arranca con `@import` de Google Fonts, y WebKit no aplica el CSS
+    hasta que responde. Si la red está lenta, los tests de iPhone 14 fallan en todos lados: hojas más altas que la
+    pantalla, inputs de 11 px, el toast fuera de lugar. Antes de buscar un bug, correr con una config que ponga
+    `use: { ...base.use, proxy: { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1,[::1]" } }`, así ese
+    `@import` falla al toque (detalle en [`iteracion-1a-fichas-plan.md`](iteracion-1a-fichas-plan.md)).
   - Con el mismo setup pasan `npm run e2e:a11y`, `e2e:events:screenshots` y `e2e:tournaments:screenshots`. Cada
     corrida de eventos da de alta 2 usuarios por proyecto y la API deja 5 altas por IP por hora (en memoria): para
     repetirla dentro de la hora hay que reiniciar la API local.
@@ -155,7 +179,7 @@ Condicionadas a los datos: **3a** (mover entre canchas), **5** (partido fijo que
   - El `busy` compartido del Panel bloquea la hoja mientras recarga (p. ej. al llegar con `?create=1`).
   - Los seeds de `overlays.spec.ts` y los flujos de eventos/torneos no se borran: quedan en `futbol_test`.
 - **1a, pendientes:**
-  - Las fichas de jugador con puntaje siguen solo en la Vista clásica.
+  - ~~Las fichas de jugador con puntaje siguen solo en la Vista clásica.~~ Hechas en local (ver "1a · fichas en `/p/:id`").
   - Con el `⋯` o un diálogo de respuesta abierto, el atrás sale de la pantalla (no van en la URL).
   - Falta probar en teléfonos reales el deslizar con el dedo, `window.open` a WhatsApp después de la baja y el atrás del sistema.
   - Confirmar si en producción existe el índice `event_audit_log(event_id, created_at)` de la 021: lo usa `promoted_at`.
