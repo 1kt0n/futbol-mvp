@@ -7,6 +7,7 @@ import AdminCreateMenu from "./AdminCreateMenu.jsx";
 import AdminAnnouncementForm from "./AdminAnnouncementForm.jsx";
 import { usePermissions } from "../permissions/usePermissions.js";
 import Fab from "../shell/Fab.jsx";
+import { toast } from "../design/ui/overlay/index.js";
 
 function getActorId() {
   return localStorage.getItem("actorUserId") || localStorage.getItem("actor_id") || "";
@@ -59,6 +60,26 @@ export default function Calendar() {
     }
     return Array.from(map.entries()); // preserves order
   }, [data]);
+
+  // La hoja muestra la versión recargada del ítem: después de pedir o retirar una baja
+  // (0e) sigue abierta y tiene que reflejar el estado nuevo.
+  const shownItem = useMemo(() => {
+    if (!openItem) return null;
+    if (!data) return openItem; // cargando o con error: se muestra lo que había
+    return (
+      (data.items || []).find((it) => it.type === openItem.type && it.source_id === openItem.source_id) ||
+      null
+    );
+  }, [openItem, data]);
+
+  // Si después de recargar el ítem ya no está (p. ej. un organizador aceptó la baja), la
+  // hoja no muestra el estado viejo: se cierra y avisa.
+  useEffect(() => {
+    if (openItem && data && !shownItem) {
+      setOpenItem(null);
+      toast({ kind: "info", title: "Ya no estás anotado en este partido." });
+    }
+  }, [openItem, data, shownItem]);
 
   return (
     <div className="page-enter min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-4 py-6">
@@ -138,7 +159,7 @@ export default function Calendar() {
 
       {/* Sheets / Modals */}
       <CalendarItemSheet
-        item={openItem}
+        item={shownItem}
         onClose={() => setOpenItem(null)}
         onAfterAction={load}
       />

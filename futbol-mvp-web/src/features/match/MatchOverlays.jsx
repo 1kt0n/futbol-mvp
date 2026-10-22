@@ -4,6 +4,8 @@
 
 import { useState } from "react";
 import { Dialog, Sheet, toast } from "../../design/ui/overlay/index.js";
+import { DropRequestStatus } from "../drops/DropParts.jsx";
+import { dropStateOf, isPending } from "../drops/dropRule.js";
 import { courtPhrase } from "./format.js";
 import { firstName } from "./matchLogic.js";
 import { whatsAppHref } from "./messages.js";
@@ -83,6 +85,9 @@ export function GuestSheet({
   busy,
   onAdd,
   onRemove,
+  dropBusy,
+  onWithdrawDrop,
+  onAskDropAgain,
 }) {
   const [name, setName] = useState("");
   const trimmed = name.trim();
@@ -146,22 +151,45 @@ export function GuestSheet({
           <div className="space-y-2">
             <div className="text-xs font-semibold uppercase tracking-wide text-white/55">Mis invitados</div>
             <ul className="space-y-1.5">
-              {guests.map((g) => (
-                <li key={g.registration_id} className="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-1.5">
-                  <span className="min-w-0 flex-1 truncate text-sm">
-                    {firstName(g.name)}
-                    <span className="text-white/50"> · {g.court ? g.court.name : "en espera"}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onRemove(g)}
-                    data-testid={`guest-remove-${g.registration_id}`}
-                    className="focus-ring min-h-[40px] rounded-lg px-2 text-sm text-white/70 underline underline-offset-4 hover:text-white"
-                  >
-                    Quitar
-                  </button>
-                </li>
-              ))}
+              {guests.map((g) => {
+                // 0e: my_drop llega en mis invitados de una cancha (en la espera, la baja es libre).
+                const drop = g.court ? dropStateOf(g) : { needsApproval: false, request: null };
+                const guestName = firstName(g.name) || "Tu invitado";
+                // Con su baja ya pedida, la acción es "Al final va" (en el estado).
+                const showRemove = !(drop.needsApproval && isPending(drop.request));
+                return (
+                  <li key={g.registration_id} className="rounded-xl bg-white/5 px-3 py-1.5">
+                    <div className="flex min-h-[40px] items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-sm">
+                        {firstName(g.name)}
+                        <span className="text-white/50"> · {g.court ? g.court.name : "en espera"}</span>
+                      </span>
+                      {showRemove ? (
+                        <button
+                          type="button"
+                          onClick={() => onRemove(g)}
+                          disabled={dropBusy}
+                          data-testid={`guest-remove-${g.registration_id}`}
+                          className="focus-ring min-h-[40px] rounded-lg px-2 text-sm text-white/70 underline underline-offset-4 hover:text-white disabled:opacity-50"
+                        >
+                          Quitar
+                        </button>
+                      ) : null}
+                    </div>
+                    {drop.request ? (
+                      <div className="pb-1.5" data-testid={`guest-drop-${g.registration_id}`}>
+                        <DropRequestStatus
+                          request={drop.request}
+                          guestName={guestName}
+                          busy={dropBusy}
+                          onWithdraw={() => onWithdrawDrop?.(g)}
+                          onAskAgain={drop.needsApproval && onAskDropAgain ? () => onAskDropAgain(g) : undefined}
+                        />
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null}
@@ -174,6 +202,9 @@ export function GuestSheet({
  * "¿Liberás tu lugar?" (§7.2). Si el navegador frenó la ventana de WhatsApp (iOS
  * después de un await), queda en un paso "Listo" con un botón que la abre con un
  * toque real.
+ * Es solo para la baja libre: cerca del partido (0e, drop_needs_approval) "No puedo
+ * ir" abre la hoja de pedir la baja (drops/RequestDropSheet), sin la rama `late` ni
+ * el WhatsApp al grupo.
  */
 export function LeaveDialog({ open, history, late, taker, busy, doneHref, onConfirm, onCancel }) {
   if (doneHref) {
@@ -256,7 +287,10 @@ export function CourtFullDialog({ state, busy, onAccept, onWaitlist, onCancel })
   );
 }
 
-/** Sacar a otro (quien organiza, capitán o quien lo invitó). */
+/**
+ * Sacar a otro (quien organiza, capitán o quien lo invitó). A mi invitado, cerca del
+ * partido (0e, my_drop.needs_approval), no se lo saca: MatchPage abre la hoja de pedir su baja.
+ */
 export function RemoveDialog({ target, taker, busy, onConfirm, onCancel }) {
   if (!target) return null;
   const { player, court } = target;

@@ -31,6 +31,8 @@ export const PANEL_PERMISSIONS = [
   "roles.manage",
   "accounts.review",
   "users.unlock",
+  // Gestión › Bajas pedidas (rediseño UX 0e).
+  "registrations.manage",
 ];
 
 /** ¿Puede entrar al panel admin? */

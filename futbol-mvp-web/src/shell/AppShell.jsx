@@ -75,6 +75,7 @@ function ShellNav() {
   const wasInAdmin = useRef(false);
   const canReview = can(permissions, "accounts.review");
   const canUnlock = can(permissions, "users.unlock");
+  const canDrops = can(permissions, "registrations.manage");
   const inAdmin = pathname.startsWith("/admin");
 
   useEffect(() => {
@@ -105,12 +106,12 @@ function ShellNav() {
       .catch(() => {});
   }, [pathname, tick]);
 
-  // Contador de Gestión: solicitudes de cuenta + desbloqueos de PIN pendientes.
+  // Contador de Gestión: solicitudes de cuenta + desbloqueos de PIN + bajas pedidas (0e).
   // Al salir del Panel se vuelve a pedir, porque ahí se aprueban y rechazan.
   useEffect(() => {
     if (wasInAdmin.current && !inAdmin) gestionAt.current = 0;
     wasInAdmin.current = inAdmin;
-    if (!canReview && !canUnlock) return;
+    if (!canReview && !canUnlock && !canDrops) return;
     if (Date.now() - gestionAt.current < COUNTS_TTL_MS) return;
     gestionAt.current = Date.now();
     const count = (path) =>
@@ -120,15 +121,16 @@ function ShellNav() {
     Promise.all([
       canReview ? count("/admin/account-requests") : 0,
       canUnlock ? count("/admin/unlock-requests") : 0,
-    ]).then(([a, b]) => setPendientes(a + b));
-  }, [pathname, tick, inAdmin, canReview, canUnlock]);
+      canDrops ? count("/admin/drop-requests") : 0,
+    ]).then(([a, b, c]) => setPendientes(a + b + c));
+  }, [pathname, tick, inAdmin, canReview, canUnlock, canDrops]);
 
   return (
     <BottomNav
       isAdmin={canAccessAdmin()}
       avisos={avisos}
       // Dentro de Gestión ya se ven las listas: el contador ahí no suma.
-      gestion={(canReview || canUnlock) && !inAdmin ? pendientes : 0}
+      gestion={(canReview || canUnlock || canDrops) && !inAdmin ? pendientes : 0}
     />
   );
 }

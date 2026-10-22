@@ -22,6 +22,7 @@ from sqlalchemy import text
 from app.settings import engine
 from app.utils.datetime_parser import parse_client_datetime, APP_TZ, UTC_TZ
 from app.utils.permissions import require_admin
+from app.routers.events import drop_states
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -417,6 +418,19 @@ def get_my_calendar(
                 }
 
         items.append(item)
+
+    # Rediseño UX 0e: si darse de baja hay que pedirlo y la pedida abierta o rechazada.
+    reg_ids = [it["participation"].get("registration_id") for it in items
+               if it["type"] == "event" and it["participation"].get("registration_id")]
+    if reg_ids:
+        with engine.connect() as conn:
+            states = drop_states(conn, actor_user_id, reg_ids)
+        for it in items:
+            rid = it["participation"].get("registration_id") if it["type"] == "event" else None
+            if rid:
+                state = states.get(rid) or {}
+                it["participation"]["drop_needs_approval"] = bool(state.get("needs_approval"))
+                it["participation"]["drop_request"] = state.get("request")
 
     return {
         "items": items,

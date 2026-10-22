@@ -1,4 +1,4 @@
-import { useState, useEffect, useId } from 'react'
+import { useState, useEffect, useId, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cn, apiFetch, Banner, StatPill } from './App.jsx'
 import TournamentsAdminTab from './TournamentsAdminTab.jsx'
@@ -9,6 +9,9 @@ import EventAccessPanel from './features/events/admin/EventAccessPanel.jsx'
 import { buildEventShareMessage, shareUrlFromPath, whatsAppHref } from './features/events/admin/shareMessage.js'
 import { can, canAccessAdmin } from './permissions/can.js'
 import { Dialog, Sheet, SheetFooter, toast, useSheetDirty } from './design/ui/overlay/index.js'
+import { approveDropRequest, denyDropRequest, listDropRequests } from './features/drops/api.js'
+import { agoLabel, shortDateTime } from './features/drops/dropRule.js'
+import { AVISOS_CHANGED_EVENT } from './shell/events.js'
 
 // Tabs del panel: cada una se muestra si el usuario tiene su permiso.
 const ADMIN_TABS = [
@@ -16,6 +19,7 @@ const ADMIN_TABS = [
   { key: 'usuarios', label: 'Usuarios', perm: 'users.view', testid: 'admin-tab-usuarios' },
   { key: 'desbloqueos', label: 'Desbloqueos', perm: 'users.unlock', testid: 'admin-tab-desbloqueos' },
   { key: 'solicitudes', label: 'Solicitudes', perm: 'accounts.review', testid: 'admin-tab-solicitudes' },
+  { key: 'bajas', label: 'Bajas', perm: 'registrations.manage', testid: 'admin-tab-bajas' },
   { key: 'auditoria', label: 'Auditoria', perm: 'audit.view', testid: 'admin-tab-auditoria' },
   { key: 'notificaciones', label: 'Notificaciones', perm: 'notifications.view', testid: 'admin-tab-notificaciones' },
   { key: 'torneos', label: 'Torneos', perm: 'tournaments.view', testid: 'admin-tab-torneos' },
@@ -711,6 +715,10 @@ export default function AdminPanel() {
 
           {tab === 'solicitudes' && has('accounts.review') && (
             <AccountRequestsTab setToast={setToast} setErr={setErr} />
+          )}
+
+          {tab === 'bajas' && has('registrations.manage') && (
+            <DropRequestsTab setToast={setToast} setErr={setErr} />
           )}
 
           {tab === 'auditoria' && has('audit.view') && (
@@ -1632,6 +1640,243 @@ function UnlockRequestsTab({ setToast, setErr }) {
           )}
         </div>
       ))}
+    </div>
+  )
+}
+
+// Gestión › Bajas pedidas (rediseño UX 0e, docs/ux/iteracion-0e-plan.md): a menos de
+// 48 h del partido la baja propia la acepta un organizador. Molde: los desbloqueos.
+const DROP_NOTE_MAX = 200
+
+const firstName = (full) => String(full || '').trim().split(/\s+/)[0] || ''
+
+// "Hablarle": WhatsApp con el mensaje listo, como "Avisar por WhatsApp" del desbloqueo.
+// De un invitado se habla con quien lo cargó (el backend ya manda ese teléfono).
+function dropWaLink(r) {
+  const digits = String(r.phone || '').replace(/\D+/g, '')
+  if (!digits) return null
+  const when = shortDateTime(r.starts_at)
+  const hola = (name) => (firstName(name) ? `Hola ${firstName(name)}` : 'Hola')
+  const msg =
+    r.registration_type === 'GUEST'
+      ? `${hola(r.created_by_name)}, vi que pediste la baja de ${r.name} del ${when}. ¿Conseguiste a alguien que vaya en su lugar?`
+      : `${hola(r.name)}, vi que pediste la baja del ${when}. ¿Conseguiste a alguien que vaya en tu lugar?`
+  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`
+}
+
+function DropRequestsTab({ setToast, setErr }) {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [actingId, setActingId] = useState(null)
+  const [approving, setApproving] = useState(null)
+  const [denying, setDenying] = useState(null)
+  const [denyNote, setDenyNote] = useState('')
+  const noteId = useId()
+
+  // Las recargas no vuelven a "Cargando…": la lista queda hasta que llega la nueva.
+  const load = useCallback(
+    () =>
+      listDropRequests()
+        .then(setItems)
+        .catch((e) => setErr?.(e.message || 'No se pudieron cargar las bajas pedidas.'))
+        .finally(() => setLoading(false)),
+    [setErr],
+  )
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  // Después de resolver: la lista y el contador de Gestión de la barra inferior.
+  function refresh() {
+    window.dispatchEvent(new Event(AVISOS_CHANGED_EVENT))
+    load()
+  }
+
+  async function resolve(r, action) {
+    setActingId(r.id)
+    try {
+      if (action === 'approve') {
+        const res = await approveDropRequest(r.id)
+        const promoted = res?.promoted?.name
+        setToast?.(promoted ? `Baja aceptada. Entra ${promoted}.` : 'Baja aceptada')
+        setApproving(null)
+      } else {
+        await denyDropRequest(r.id, denyNote)
+        setToast?.('Baja rechazada: sigue anotado')
+        setDenying(null)
+      }
+      setItems((prev) => prev.filter((x) => x.id !== r.id))
+      refresh()
+    } catch (e) {
+      if (e?.status === 409) {
+        // La resolvió otra persona (o la inscripción ya no está): se avisa y se recarga.
+        setApproving(null)
+        setDenying(null)
+        toast({ kind: 'info', title: e.message || 'Ya la resolvió otra persona.' })
+        refresh()
+      } else {
+        // El diálogo queda abierto para reintentar; el Banner queda tapado, así que también va en un toast.
+        const msg = e?.message || 'No se pudo resolver la baja.'
+        setErr?.(msg)
+        toast({ kind: 'error', title: 'No se pudo completar', text: msg })
+      }
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  if (loading) {
+    return <div className="py-10 text-center text-sm text-white/40">Cargando bajas pedidas…</div>
+  }
+
+  if (items.length === 0) {
+    return (
+      <div
+        data-testid="drop-requests-empty"
+        className="rounded-2xl border border-white/10 bg-white/5 p-8 text-center text-sm text-white/50"
+      >
+        No hay bajas pedidas.
+      </div>
+    )
+  }
+
+  const btn = 'focus-ring flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-center text-sm font-semibold transition-colors disabled:opacity-40 sm:flex-none sm:px-4'
+
+  return (
+    <div className="space-y-3">
+      <div className="text-sm text-white/60">
+        {items.length === 1 ? '1 baja pedida' : `${items.length} bajas pedidas`} esperando respuesta.
+      </div>
+      {items.map((r) => {
+        const wa = dropWaLink(r)
+        const busy = actingId === r.id
+        return (
+          <div
+            key={r.id}
+            data-testid="drop-request-row"
+            className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/5 p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="min-w-0">
+              <div className="text-white/70">
+                <span className="font-semibold text-white">{r.name || 'Sin nombre'}</span>
+                {r.registration_type === 'GUEST' && <> (invitado de {r.created_by_name || 'otro jugador'})</>}
+                {r.registration_type === 'EXTERNAL' && (
+                  <span className="ml-1 rounded bg-sky-500/20 px-1 align-middle text-[10px] font-semibold text-sky-200">
+                    EXTERNO
+                  </span>
+                )}
+                {' · '}
+                {shortDateTime(r.starts_at)}
+                {r.court_name && <> · {r.court_name}</>}
+                {r.started && (
+                  <span
+                    data-testid="drop-request-started"
+                    className="ml-2 inline-block rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 align-middle text-[11px] font-semibold text-amber-200"
+                  >
+                    Ya empezó
+                  </span>
+                )}
+              </div>
+              {r.reason && (
+                <p data-testid="drop-request-reason" className="mt-1 break-words text-sm italic text-white/60">
+                  “{r.reason}”
+                </p>
+              )}
+              {r.created_at && <p className="mt-1 text-xs text-white/40">Pedida {agoLabel(r.created_at)}</p>}
+            </div>
+            <div className="flex flex-wrap gap-2 sm:shrink-0 sm:flex-nowrap">
+              <button
+                type="button"
+                data-testid="drop-approve-btn"
+                onClick={() => setApproving(r)}
+                disabled={busy}
+                className={cn(btn, 'bg-emerald-500 text-black hover:bg-emerald-400')}
+              >
+                Aceptar baja
+              </button>
+              <button
+                type="button"
+                data-testid="drop-deny-btn"
+                onClick={() => {
+                  setDenyNote('')
+                  setDenying(r)
+                }}
+                disabled={busy}
+                className={cn(btn, 'border border-rose-400/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20')}
+              >
+                Rechazar
+              </button>
+              {wa && (
+                <a
+                  href={wa}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="drop-whatsapp-link"
+                  className={cn(btn, 'border border-white/15 bg-white/5 text-white hover:bg-white/10')}
+                >
+                  Hablarle
+                </a>
+              )}
+            </div>
+          </div>
+        )
+      })}
+
+      <Dialog
+        open={!!approving}
+        title={`¿Aceptás la baja de ${approving?.name || 'este jugador'}?`}
+        confirmLabel="Aceptar baja"
+        cancelLabel="Volver"
+        busy={!!approving && actingId === approving.id}
+        onConfirm={() => resolve(approving, 'approve')}
+        onCancel={() => setApproving(null)}
+        testId="drop-approve-dialog"
+        confirmTestId="drop-approve-confirm-btn"
+        cancelTestId="drop-approve-cancel-btn"
+      >
+        <p>
+          {approving?.court_name ? `Se libera su lugar en ${approving.court_name}.` : 'Se libera su lugar.'}
+          {approving?.takes_spot ? ` Entra ${approving.takes_spot} de la espera.` : ''}
+        </p>
+      </Dialog>
+
+      <Dialog
+        open={!!denying}
+        title={`¿Rechazás la baja de ${denying?.name || 'este jugador'}?`}
+        tone="danger"
+        confirmLabel="Rechazar"
+        cancelLabel="Volver"
+        busy={!!denying && actingId === denying.id}
+        onConfirm={() => resolve(denying, 'deny')}
+        onCancel={() => setDenying(null)}
+        testId="drop-deny-dialog"
+        confirmTestId="drop-deny-confirm-btn"
+        cancelTestId="drop-deny-cancel-btn"
+      >
+        <p>Sigue anotado. Va a ver que no se aceptó y la puede volver a pedir.</p>
+        <div className="mt-3 text-left">
+          <label htmlFor={noteId} className="mb-1 block text-sm font-semibold text-white/80">
+            Nota (opcional)
+          </label>
+          <textarea
+            id={noteId}
+            value={denyNote}
+            onChange={(e) => setDenyNote(e.target.value)}
+            rows={2}
+            maxLength={DROP_NOTE_MAX}
+            placeholder="Ej.: conseguí a alguien que vaya en tu lugar"
+            data-testid="drop-deny-note-input"
+            className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-base text-white placeholder:text-white/30 focus:outline-none focus:ring-2 focus:ring-white/20"
+          />
+          <p className="mt-1 flex justify-between gap-2 text-xs text-white/60">
+            <span>La ve quien pidió la baja.</span>
+            <span>
+              {denyNote.length}/{DROP_NOTE_MAX}
+            </span>
+          </p>
+        </div>
+      </Dialog>
     </div>
   )
 }

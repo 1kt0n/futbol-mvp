@@ -40,6 +40,47 @@ function targetName(log) {
   return log.target?.player_name || "un jugador";
 }
 
+// Bajas pedidas (0e). Sin actor (el externo con su link) el sujeto es el jugador; si
+// actúa el mismo jugador no se repite el nombre; si no (quien cargó al invitado, o un
+// organizador), se dice de quién es la baja.
+function dropSubject(log) {
+  if (log.actor?.name) return actorOrSystem(log);
+  return (
+    <>
+      <span className={bold()}>{targetName(log)}</span>
+      {externalTag(log)}
+    </>
+  );
+}
+
+function externalTag(log) {
+  return log.target?.registration_type === "EXTERNAL" ? " (externo)" : "";
+}
+
+// " de Juan" / " del invitado Pedro" / " de Ana (externo)".
+function ofPlayer(log) {
+  const guest = log.target?.registration_type === "GUEST";
+  return (
+    <>
+      {guest ? " del invitado " : " de "}
+      <span className={bold()}>{targetName(log)}</span>
+      {externalTag(log)}
+    </>
+  );
+}
+
+// Lo mismo, solo cuando el sujeto de la frase no es el jugador.
+function ofTarget(log) {
+  const actor = log.actor?.name;
+  if (!actor) return null;
+  if (log.target?.registration_type === "USER" && actor === log.target?.player_name) return null;
+  return ofPlayer(log);
+}
+
+function inCourt(log) {
+  return log.target?.court_name ? <> en <span className={ital()}>{log.target.court_name}</span></> : null;
+}
+
 const TEMPLATES = {
   // ============ EVENTO ============
   CREATE_EVENT: {
@@ -222,6 +263,63 @@ const TEMPLATES = {
       <>
         Sistema promovió a <span className={bold()}>{targetName(log)}</span> desde la lista de espera
         {log.target?.court_name && <> a <span className={ital()}>{log.target.court_name}</span></>}
+      </>
+    ),
+  },
+  CANCEL_EXTERNAL: {
+    icon: "❌", tone: "danger",
+    render: (log) => (
+      <>
+        <span className={bold()}>{targetName(log)}</span> (externo) se dio de baja
+        {log.target?.court_name && <> de <span className={ital()}>{log.target.court_name}</span></>}
+      </>
+    ),
+  },
+
+  // Bajas pedidas (rediseño UX 0e): a menos de 48 h la acepta un organizador.
+  DROP_REQUESTED: {
+    icon: "✋", tone: "warn",
+    render: (log) => (
+      <>
+        {dropSubject(log)} pidió la baja{ofTarget(log)}
+        {inCourt(log)}
+      </>
+    ),
+  },
+  DROP_REQUEST_APPROVED: {
+    icon: "👍", tone: "info",
+    render: (log) => (
+      <>
+        {actorOrSystem(log)} aceptó la baja{ofPlayer(log)}
+        {inCourt(log)}
+      </>
+    ),
+  },
+  DROP_REQUEST_DENIED: {
+    icon: "👎", tone: "warn",
+    render: (log) => (
+      <>
+        {actorOrSystem(log)} rechazó la baja{ofPlayer(log)}
+        {inCourt(log)}
+        {log.metadata?.has_note ? " (con nota)" : null}
+      </>
+    ),
+  },
+  DROP_REQUEST_WITHDRAWN: {
+    icon: "↩️", tone: "neutral",
+    render: (log) => (
+      <>
+        {dropSubject(log)} retiró la baja pedida{ofTarget(log)}
+        {inCourt(log)}
+      </>
+    ),
+  },
+  DROP_REQUEST_EXPIRED: {
+    icon: "⌛", tone: "system",
+    render: (log) => (
+      <>
+        La baja pedida{ofPlayer(log)} venció
+        {log.metadata?.via === "finalize" ? " al finalizar el partido" : null}
       </>
     ),
   },

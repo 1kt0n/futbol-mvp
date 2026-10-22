@@ -67,6 +67,15 @@ GUEST_LIMIT_PER_USER = _int("GUEST_LIMIT_PER_USER", 5)
 AUTO_FINALIZE_ENABLED = _flag("AUTO_FINALIZE_ENABLED")
 AUTO_FINALIZE_AFTER_MINUTES = _int("AUTO_FINALIZE_AFTER_MINUTES", 150, minimum=60)
 
+# Rediseño UX 0e: a menos de DROP_APPROVAL_HOURS del inicio, la baja propia queda pedida
+# y la acepta alguien con registrations.manage (app/utils/drop_requests.py). Apagado por
+# defecto; necesita la migración 024.
+DROP_APPROVAL_ENABLED = _flag("DROP_APPROVAL_ENABLED")
+DROP_APPROVAL_HOURS = _int("DROP_APPROVAL_HOURS", 48)
+# Minutos después de anotarse en que la baja sigue libre (el "Deshacer"). Los e2e
+# locales lo ponen en 0 para no esperar.
+DROP_APPROVAL_GRACE_MINUTES = _int("DROP_APPROVAL_GRACE_MINUTES", 10, minimum=0)
+
 
 def _match_screen_mode(raw: str | None) -> str:
     """off | admins | all. También acepta true (= all) y false (= off); lo demás es off."""

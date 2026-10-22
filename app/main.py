@@ -33,6 +33,7 @@ from app.routers import (
     admin_events,
     admin_users,
     admin_audit,
+    admin_drop_requests,
     ratings,
     notifications,
     tournaments_admin,
@@ -148,6 +149,9 @@ def app_config():
         # Rediseño UX 1a. Se leen de settings al momento (los tests los cambian).
         "matchScreen": settings.MATCH_SCREEN_ENABLED,
         "oneTapRegisterEnabled": settings.ONE_TAP_REGISTER_ENABLED,
+        # Rediseño UX 0e: la baja cerca del partido la acepta un organizador.
+        "dropApprovalEnabled": settings.DROP_APPROVAL_ENABLED,
+        "dropApprovalHours": settings.DROP_APPROVAL_HOURS,
     }
 
 
@@ -161,6 +165,7 @@ app.include_router(events_public.router, tags=["Public - Events"])
 app.include_router(admin_events.router, prefix="/admin", tags=["Admin - Events"])
 app.include_router(admin_users.router, prefix="/admin", tags=["Admin - Users"])
 app.include_router(admin_audit.router, prefix="/admin", tags=["Admin - Audit"])
+app.include_router(admin_drop_requests.router, prefix="/admin", tags=["Admin - Drop requests"])
 app.include_router(ratings.router, tags=["Ratings"])
 app.include_router(notifications.router, tags=["Notifications"])
 app.include_router(notifications.admin_router, prefix="/admin", tags=["Admin - Notifications"])

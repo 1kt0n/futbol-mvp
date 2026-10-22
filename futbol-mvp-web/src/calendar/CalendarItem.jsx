@@ -1,4 +1,5 @@
 import { cn, fmtTime } from "./api.js";
+import { isPending } from "../features/drops/dropRule.js";
 
 const TYPE_ICON = {
   event: "⚽",          // soccer ball
@@ -41,6 +42,10 @@ function badgesFor(item) {
     if (role === "captain") out.push(<ItemBadge key="capt" tone="warn">Capitan</ItemBadge>);
     if (regStatus === "WAITLIST") out.push(<ItemBadge key="wait" tone="info">En espera</ItemBadge>);
     else if (role === "registered") out.push(<ItemBadge key="reg" tone="success">Anotado</ItemBadge>);
+    // 0e: pidió la baja y todavía no la aceptó un organizador (sigue anotado).
+    if (isPending(item.participation?.drop_request)) {
+      out.push(<ItemBadge key="drop" tone="warn">Baja pedida</ItemBadge>);
+    }
 
     if (item.is_global) out.push(<ItemBadge key="glob" tone="info">General</ItemBadge>);
     if (full && role !== "registered") out.push(<ItemBadge key="full" tone="danger">Cupo lleno</ItemBadge>);

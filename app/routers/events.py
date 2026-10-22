@@ -8,7 +8,10 @@ from sqlalchemy.exc import IntegrityError
 
 from app import settings
 from app.settings import engine
-from app.schemas import RegisterRequest, GuestRequest, MoveRequest, CancelRequest, PlayerCardsResponse
+from app.schemas import (
+    RegisterRequest, GuestRequest, MoveRequest, CancelRequest, DropRequestCreate, PlayerCardsResponse,
+)
+from app.utils import drop_requests
 from app.utils.permissions import get_effective_permissions
 from app.utils.scoring import score_payload, attribute_profile, MIN_DISTINCT_VOTERS, RECENCY_DECAY_PER_DAY
 from app.utils.ratelimit import rate_limit, client_ip
@@ -154,6 +157,105 @@ def can_move_registration(conn, reg, to_court_id: str, actor_user_id: str) -> st
     if _is_legacy_event_captain(conn, event_id, actor):
         return "legacy_captain"
     return None
+
+
+def drop_exemption(conn, reg, actor_user_id: str) -> str | None:
+    """
+    Rediseño UX 0e: quien ya puede bajar a otros no pide permiso para bajarse él ni a sus
+    invitados. Hace falta aparte de can_cancel_registration, que devuelve 'self' o
+    'guest_owner' antes de mirar el permiso o la capitanía (no se reordena: su source
+    alimenta las métricas).
+    """
+    actor = str(actor_user_id)
+    event_id = str(reg["event_id"])
+    if _has_manage_permission(conn, actor):
+        return "admin"
+    if reg["court_id"] and str(reg["court_id"]) in _captain_court_ids(conn, event_id, actor):
+        return "captain"
+    if _is_legacy_event_captain(conn, event_id, actor):
+        return "legacy_captain"
+    return None
+
+
+def _drop_rule(conn, reg, source: str, actor_user_id) -> tuple[bool, dict]:
+    """
+    ¿La baja la tiene que aceptar un organizador? `reg` viene de _load_registration
+    (con starts_at, created_at y court_name). Devuelve (necesita, metadata para el audit).
+    La exención (admin, capitán) se consulta solo si sin ella haría falta pedirla.
+    """
+    if source not in ("self", "guest_owner") or reg["status"] != "CONFIRMED":
+        return False, {}
+    if not drop_requests.rule_enabled(conn):
+        return False, {}
+    args = dict(source=source, reg_status=reg["status"], starts_at=reg["starts_at"],
+                created_at=reg["created_at"], rule_on=True,
+                pseudo=drop_requests.pseudo_exempt(conn, reg["event_id"], reg["court_name"]))
+    needs, meta = drop_requests.check(exemption=None, **args)
+    if needs and actor_user_id:
+        exemption = drop_exemption(conn, reg, actor_user_id)
+        if exemption:
+            return drop_requests.check(exemption=exemption, **args)
+    return needs, meta
+
+
+def _load_registration(conn, registration_id, for_update: bool = False):
+    """La inscripción con lo que necesitan la baja y la regla de la 0e."""
+    return conn.execute(text(f"""
+        select r.id, r.event_id, r.court_id, r.status, r.registration_type, r.user_id,
+               r.created_by_user_id, r.created_at, r.guest_name,
+               e.status as event_status, e.starts_at, c.name as court_name
+        from public.event_registrations r
+        join public.events e on e.id = r.event_id
+        left join public.event_courts c on c.id = r.court_id
+        where r.id = :registration_id
+        {"for update of r" if for_update else ""}
+    """), {"registration_id": registration_id}).mappings().first()
+
+
+def drop_states(conn, actor_user_id, registration_ids) -> dict[str, dict]:
+    """
+    Para la UI (Home, /p/:id, Calendario): por cada inscripción propia o de un invitado
+    propio, si darla de baja hay que pedirlo (`needs_approval`) y la última pedida
+    (`request`, PENDING o DENIED). Mismas reglas que la baja.
+    """
+    ids = [str(x) for x in registration_ids if x]
+    if not ids:
+        return {}
+    requests = drop_requests.latest_for_registrations(conn, ids)
+    states = {i: {"needs_approval": False, "request": requests.get(i)} for i in ids}
+    if not drop_requests.rule_enabled(conn):
+        return states
+    rows = conn.execute(text("""
+        select r.id::text as id, r.event_id, r.court_id, r.status, r.registration_type, r.user_id,
+               r.created_by_user_id, r.created_at, e.status as event_status, e.starts_at,
+               c.name as court_name
+        from public.event_registrations r
+        join public.events e on e.id = r.event_id
+        left join public.event_courts c on c.id = r.court_id
+        where r.id = any(CAST(:ids AS uuid[]))
+    """), {"ids": ids}).mappings().all()
+    actor = str(actor_user_id)
+    exemptions: dict = {}
+    for reg in rows:
+        if reg["event_status"] == "FINALIZED":
+            continue
+        if reg["registration_type"] == "USER" and str(reg["user_id"]) == actor:
+            source = "self"
+        elif reg["registration_type"] == "GUEST" and str(reg["created_by_user_id"]) == actor:
+            source = "guest_owner"
+        else:
+            continue
+        args = dict(source=source, reg_status=reg["status"], starts_at=reg["starts_at"],
+                    created_at=reg["created_at"], rule_on=True,
+                    pseudo=drop_requests.pseudo_exempt(conn, reg["event_id"], reg["court_name"]))
+        needs, _ = drop_requests.check(exemption=None, **args)
+        if needs:
+            key = (str(reg["event_id"]), str(reg["court_id"]))
+            if key not in exemptions:
+                exemptions[key] = drop_exemption(conn, reg, actor)
+            needs, _ = drop_requests.check(exemption=exemptions[key], **args)
+        states[reg["id"]]["needs_approval"] = needs
+    return states
 
 
 def _forbidden(conn, event_id) -> HTTPException:
@@ -487,6 +589,12 @@ def get_active_event(
             "created_by_name": r["created_by_full_name"],
         } for r in waitlist]
 
+        captain_court_ids = _captain_court_ids(conn, str(event_id), actor_user_id)
+        is_event_captain = _is_legacy_event_captain(conn, str(event_id), actor_user_id)
+        viewer_registration = _viewer_registration(conn, event_id, actor_user_id, waitlist_payload)
+        _attach_drop_state(conn, event_id, actor_user_id, courts_payload, viewer_registration,
+                           captain_court_ids, is_event_captain)
+
         return {
             "event": {
                 "id": str(event["id"]),
@@ -502,11 +610,48 @@ def get_active_event(
             # Para que la UI muestre Baja/Mover a los capitanes de cada cancha.
             "viewer": {
                 "user_id": str(actor_user_id),
-                "captain_court_ids": sorted(_captain_court_ids(conn, str(event_id), actor_user_id)),
-                "is_event_captain": _is_legacy_event_captain(conn, str(event_id), actor_user_id),
-                "registration": _viewer_registration(conn, event_id, actor_user_id, waitlist_payload),
+                "captain_court_ids": sorted(captain_court_ids),
+                "is_event_captain": is_event_captain,
+                "registration": viewer_registration,
+                # 0e: bajas que pidió y un organizador aceptó ("Tu baja fue aceptada").
+                "drop_resolutions": drop_requests.resolutions_for_viewer(conn, event_id, actor_user_id),
             },
         }
+
+
+def _attach_drop_state(conn, event_id, actor_user_id, courts_payload, viewer_registration,
+                       captain_court_ids: set, is_event_captain: bool) -> None:
+    """
+    Rediseño UX 0e, en el payload de /events/active:
+    - `my_drop` en la fila propia y en las de invitados propios: {needs_approval, request};
+      el motivo de una pedida no le llega a nadie más;
+    - `drop_pending` (chip "Pidió la baja") solo para quien puede bajar a ese jugador;
+    - `drop_needs_approval` y `drop_request` en viewer.registration.
+    """
+    actor = str(actor_user_id)
+    own_ids = []
+    if viewer_registration:
+        own_ids.append(viewer_registration["registration_id"])
+    for court in courts_payload:
+        for p in court["players"]:
+            if p["type"] == "GUEST" and p["created_by_user_id"] == actor:
+                own_ids.append(p["registration_id"])
+    states = drop_states(conn, actor_user_id, own_ids)
+
+    sees_all = is_event_captain or _has_manage_permission(conn, actor)
+    privileged = sees_all or bool(captain_court_ids)
+    pending = drop_requests.pending_registration_ids(conn, event_id) if privileged else set()
+
+    for court in courts_payload:
+        sees_court = sees_all or court["court_id"] in captain_court_ids
+        for p in court["players"]:
+            p["drop_pending"] = bool(pending) and sees_court and p["registration_id"] in pending
+            p["my_drop"] = states.get(p["registration_id"])
+
+    if viewer_registration:
+        state = states.get(viewer_registration["registration_id"]) or {}
+        viewer_registration["drop_needs_approval"] = bool(state.get("needs_approval"))
+        viewer_registration["drop_request"] = state.get("request")
 
 
 def _viewer_registration(conn, event_id, actor_user_id, waitlist_payload) -> dict | None:
@@ -1141,15 +1286,14 @@ def cancel_registration(
     registrations.manage o el capitán de esa cancha (ver can_cancel_registration).
     Promueve desde waitlist si se libera un cupo.
     El body es opcional: `intent` solo se guarda en el audit (Deshacer, avisar al grupo).
+
+    Rediseño UX 0e: a menos de DROP_APPROVAL_HOURS del inicio, la baja propia o de un
+    invitado propio no se ejecuta: responde 409 con code DROP_NEEDS_APPROVAL y hay que
+    pedirla (POST /registrations/{id}/drop-request). Ver app/utils/drop_requests.py.
     """
     with engine.begin() as conn:
         _lock_registration_event(conn, registration_id)
-        reg = conn.execute(text("""
-            select id, event_id, court_id, status, registration_type, user_id, created_by_user_id
-            from public.event_registrations
-            where id = :registration_id
-            for update
-        """), {"registration_id": registration_id}).mappings().first()
+        reg = _load_registration(conn, registration_id, for_update=True)
 
         if not reg:
             raise HTTPException(status_code=404, detail="Inscripción no encontrada")
@@ -1157,40 +1301,32 @@ def cancel_registration(
             raise HTTPException(status_code=400, detail="La inscripción ya está cancelada")
 
         event_id = reg["event_id"]
-        freed_court_id = reg["court_id"]
 
         source = can_cancel_registration(conn, reg, actor_user_id)
         if not source:
             raise _forbidden(conn, event_id)
 
         # Validar que el evento no está finalizado (permitir OPEN y CLOSED)
-        event = conn.execute(text("""
-            select status
-            from public.events
-            where id = :event_id
-        """), {"event_id": event_id}).mappings().first()
-
-        if not event or event["status"] == "FINALIZED":
+        if reg["event_status"] == "FINALIZED":
             raise HTTPException(status_code=400, detail="El evento está finalizado. No se pueden cancelar inscripciones.")
 
-        # 1) Cancelar inscripción
-        conn.execute(text("""
-            update public.event_registrations
-            set status = 'CANCELLED',
-                cancelled_at = now(),
-                updated_at = now()
-            where id = :registration_id
-        """), {"registration_id": registration_id})
+        needs_approval, rule_metadata = _drop_rule(conn, reg, source, actor_user_id)
+        if needs_approval:
+            return drop_requests.conflict_response()
 
-        # 2) Audit log - cancelación (source: self | guest_owner | admin | captain | legacy_captain)
-        metadata = {"reason": "manual_cancel", "source": source}
+        # source: self | guest_owner | admin | captain | legacy_captain
+        metadata = {"reason": "manual_cancel", "source": source, **rule_metadata}
         if body and body.intent:
             metadata["intent"] = body.intent
-        write_audit(conn, event_id=event_id, actor_user_id=actor_user_id, action="CANCEL_REGISTRATION",
-                    target_registration_id=registration_id, metadata=metadata)
-
-        # 3) Promover primer WAITLIST si se liberó una cancha
-        promoted_id = promote_first_waitlist(conn, event_id, freed_court_id, actor_user_id, source="auto_from_cancel")
+        own = source in ("self", "guest_owner")
+        promoted_id = _do_cancel(
+            conn, reg, actor_user_id, metadata,
+            # Una pedida abierta: si la baja es propia (libre) se retira; si la hace quien
+            # organiza, cuenta como aceptada.
+            close_as="WITHDRAWN" if own else "APPROVED",
+            close_note=None if own else "baja directa",
+            close_via="free_cancel" if own else "direct_cancel",
+        )
 
         return {
             "cancelled_registration_id": registration_id,
@@ -1199,6 +1335,101 @@ def cancel_registration(
             "promoted": _registration_brief(conn, promoted_id) if promoted_id else None,
             "message": "Inscripción cancelada correctamente"
         }
+
+
+def _do_cancel(conn, reg, actor_user_id, metadata: dict, *, close_as: str | None,
+               close_note: str | None = None, close_via: str = "cancel"):
+    """
+    La baja en sí, compartida con la aceptación de Gestión (admin_drop_requests). Quien
+    llama ya tomó lock_event_occupancy, bloqueó la fila y validó permisos y estado.
+    Devuelve el id de quien entró desde la espera, si alguien entró.
+    """
+    registration_id = str(reg["id"])
+    conn.execute(text("""
+        update public.event_registrations
+        set status = 'CANCELLED',
+            cancelled_at = now(),
+            updated_at = now()
+        where id = :registration_id
+    """), {"registration_id": registration_id})
+
+    write_audit(conn, event_id=reg["event_id"], actor_user_id=actor_user_id, action="CANCEL_REGISTRATION",
+                target_registration_id=registration_id, metadata=metadata)
+
+    if close_as:
+        drop_requests.close_pending(conn, event_id=reg["event_id"], registration_id=registration_id,
+                                    status=close_as, actor_user_id=actor_user_id, note=close_note,
+                                    via=close_via)
+
+    # Promover primer WAITLIST si se liberó una cancha
+    return promote_first_waitlist(conn, reg["event_id"], reg["court_id"], actor_user_id,
+                                  source="auto_from_cancel")
+
+
+# =========================
+# Bajas pedidas (rediseño UX 0e)
+# =========================
+
+@router.post("/registrations/{registration_id}/drop-request")
+def request_drop(
+    registration_id: str,
+    body: DropRequestCreate | None = None,
+    actor_user_id: str = Depends(get_actor_user_id),
+):
+    """
+    Pide la baja propia o de un invitado propio cuando faltan menos de
+    DROP_APPROVAL_HOURS: queda pendiente y la inscripción sigue CONFIRMED hasta que la
+    acepta alguien con registrations.manage. Idempotente: si ya hay una pendiente, la
+    devuelve.
+    """
+    rate_limit(f"drop-request:{actor_user_id}", max_hits=10, window_seconds=3600)
+    with engine.begin() as conn:
+        _lock_registration_event(conn, registration_id)
+        reg = _load_registration(conn, registration_id, for_update=True)
+        if not reg:
+            raise HTTPException(status_code=404, detail="Inscripción no encontrada")
+
+        source = can_cancel_registration(conn, reg, actor_user_id)
+        if not source:
+            raise _forbidden(conn, reg["event_id"])
+        if reg["status"] == "CANCELLED":
+            raise HTTPException(status_code=400, detail="La inscripción ya está cancelada")
+        if reg["event_status"] == "FINALIZED":
+            raise HTTPException(status_code=400, detail="El evento está finalizado.")
+
+        needs_approval, _ = _drop_rule(conn, reg, source, actor_user_id)
+        if not needs_approval:
+            raise HTTPException(status_code=400, detail="No hace falta pedirla: la baja se puede hacer directamente.")
+
+        row, created = drop_requests.create(
+            conn, event_id=reg["event_id"], registration_id=registration_id,
+            requested_by_user_id=actor_user_id, reason=body.reason if body else None,
+        )
+        if created:
+            write_audit(conn, event_id=reg["event_id"], actor_user_id=actor_user_id, action="DROP_REQUESTED",
+                        target_registration_id=registration_id,
+                        metadata={"source": source, "drop_request_id": str(row["id"]),
+                                  "has_reason": bool(row["reason"])})
+        return {"drop_request": drop_requests.serialize(row), "created": created}
+
+
+@router.delete("/registrations/{registration_id}/drop-request")
+def withdraw_drop_request(registration_id: str, actor_user_id: str = Depends(get_actor_user_id)):
+    """"Al final voy": retira la baja pedida (solo quien la puede pedir)."""
+    with engine.begin() as conn:
+        _lock_registration_event(conn, registration_id)
+        reg = _load_registration(conn, registration_id, for_update=True)
+        if not reg:
+            raise HTTPException(status_code=404, detail="Inscripción no encontrada")
+        source = can_cancel_registration(conn, reg, actor_user_id)
+        if source not in ("self", "guest_owner"):
+            raise HTTPException(status_code=403, detail="Solo quien pidió la baja la puede retirar.")
+        closed = drop_requests.close_pending(conn, event_id=reg["event_id"], registration_id=registration_id,
+                                             status="WITHDRAWN", actor_user_id=actor_user_id, via="player")
+        if not closed:
+            raise HTTPException(status_code=409,
+                                detail="No hay una baja pedida: puede que ya la haya resuelto un organizador.")
+        return {"ok": True}
 
 
 def _registration_brief(conn, registration_id) -> dict | None:

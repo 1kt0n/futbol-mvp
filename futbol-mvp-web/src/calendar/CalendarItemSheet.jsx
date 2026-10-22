@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch, cn, fmtTime } from "./api.js";
-import { Dialog, Sheet, SheetFooter, toast } from "../design/ui/overlay/index.js";
+import { Dialog, Sheet, SheetFooter, toast, useSheetBusy } from "../design/ui/overlay/index.js";
+import { DropRequestStatus } from "../features/drops/DropParts.jsx";
+import { dropStateOf, isDenied, isDropNeedsApproval, isPending } from "../features/drops/dropRule.js";
+import { useDropFlow } from "../features/drops/useDropFlow.jsx";
 
 function formatLongDate(iso) {
   if (!iso) return "";
@@ -51,6 +54,31 @@ function ItemDetail({ item, onClose, onAfterAction }) {
   const tournamentId = item.type === "tournament_match" ? item.tournament?.id : null;
   const registrationId = item.participation?.registration_id || null;
 
+  // 0e: a menos de DROP_APPROVAL_HOURS del partido, la baja la acepta un organizador.
+  // Lo decide el server (participation.drop_needs_approval / drop_request).
+  const drops = useDropFlow({ ui: "calendar", onChanged: onAfterAction });
+  useSheetBusy(busy || drops.busy);
+  const canLeave = item.cta?.kind === "unregister" && !!registrationId;
+  const drop = canLeave ? dropStateOf(item.participation) : { needsApproval: false, request: null };
+  const dropPending = isPending(drop.request);
+  const dropDenied = isDenied(drop.request);
+  // Con la pedida abierta no hay "Cancelar mi lugar"; rechazada, se vuelve a pedir desde el aviso.
+  // Si ya no hace falta pedirla, el botón vuelve (la baja libre retira la pedida).
+  const hideLeave = drop.needsApproval && (dropPending || dropDenied);
+
+  function askDrop() {
+    if (!registrationId) return;
+    drops.ask({ registrationId, startsAt: item.starts_at });
+  }
+
+  function handleLeaveClick() {
+    if (drop.needsApproval && !dropPending) {
+      askDrop();
+      return;
+    }
+    setConfirmOpen(true);
+  }
+
   function handleRegister() {
     // El calendario no conoce las canchas disponibles; mandamos al usuario
     // a la pagina del evento donde puede elegir.
@@ -68,6 +96,13 @@ function ItemDetail({ item, onClose, onAfterAction }) {
       onAfterAction?.();
       onClose?.();
     } catch (e) {
+      // Dato viejo: el server dice que esta baja hay que pedirla.
+      if (isDropNeedsApproval(e)) {
+        setConfirmOpen(false);
+        askDrop();
+        onAfterAction?.();
+        return;
+      }
       toast.error("No se pudo liberar el lugar", e.message || "Probá de nuevo.");
     } finally {
       setBusy(false);
@@ -128,10 +163,28 @@ function ItemDetail({ item, onClose, onAfterAction }) {
                 {cta.label || "Anotarme"}
               </button>
             )}
-            {cta?.kind === "unregister" && (
+            {canLeave && (dropPending || dropDenied) && (
+              <div
+                className="rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"
+                data-testid="calendar-item-drop-state"
+              >
+                <DropRequestStatus
+                  request={drop.request}
+                  busy={drops.busy}
+                  onWithdraw={() => drops.withdraw(registrationId)}
+                  onAskAgain={drop.needsApproval ? askDrop : undefined}
+                />
+                {dropPending && (
+                  <p className="mt-1.5 text-xs text-white/50">
+                    Hasta que un organizador la acepte, seguís anotado.
+                  </p>
+                )}
+              </div>
+            )}
+            {cta?.kind === "unregister" && !hideLeave && (
               <button
                 type="button"
-                onClick={() => setConfirmOpen(true)}
+                onClick={handleLeaveClick}
                 data-testid="calendar-item-unregister-btn"
                 className="min-h-[44px] rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-base font-semibold text-rose-200 hover:bg-rose-500/20"
               >
@@ -172,6 +225,7 @@ function ItemDetail({ item, onClose, onAfterAction }) {
       >
         Si después querés volver, entrás al final.
       </Dialog>
+      {drops.sheet}
     </>
   );
 }

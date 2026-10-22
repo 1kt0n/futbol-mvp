@@ -64,7 +64,8 @@ def test_pseudo_court_names():
     for name in ("Sala de espera", "suplentes", "Suplentes | lista de espera",
                  "cancha suplente - sujeta a disp", "Reserva", "BANCO"):
         assert is_pseudo_court(name), name
-    for name in ("Cancha 1", "cancha 13", "Equipo blanco", "Techada", "", None, "Desesperados FC"):
+    for name in ("Cancha 1", "cancha 13", "Equipo blanco", "Techada", "", None, "Desesperados FC",
+                 "La Esperanza", "Reservado"):
         assert not is_pseudo_court(name), name
 
 
@@ -387,7 +388,9 @@ def db_test_active_payload(w: World):
     viewer = body["viewer"]
     assert viewer["user_id"] == w.users["beto"]
     assert viewer["registration"] == {"registration_id": b["registration_id"], "status": "WAITLIST",
-                                      "court_id": None, "waitlist_position": 1, "promoted_at": None}
+                                      "court_id": None, "waitlist_position": 1, "promoted_at": None,
+                                      # 0e: la espera no necesita pedir la baja.
+                                      "drop_needs_approval": False, "drop_request": None}
     assert w.active("caro", eid).json()["viewer"]["registration"]["waitlist_position"] == 2
     assert w.active("dani", eid).json()["viewer"]["registration"] is None
     mine = w.active("ana", eid).json()["viewer"]["registration"]

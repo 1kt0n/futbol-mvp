@@ -10,7 +10,8 @@ Reglas de canchas para el "Me anoto" de un toque (rediseño UX 1a).
 
 import re
 
-_PSEUDO_RE = re.compile(r"\b(espera|suplente|reserva|banco)", re.IGNORECASE)
+# Palabra entera: "La Esperanza" o "Reservado" no son listas de espera.
+_PSEUDO_RE = re.compile(r"\b(espera|suplentes?|reservas?|banco)\b", re.IGNORECASE)
 
 
 def is_pseudo_court(name: str | None) -> bool:

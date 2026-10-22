@@ -3,6 +3,8 @@
 
 import { Link } from "react-router-dom";
 import { cn } from "../../design/cn.js";
+import { DropPendingChip } from "../drops/DropParts.jsx";
+import { dropStateOf, isPending } from "../drops/dropRule.js";
 import { clock, hourLabel, longDay, shortDate, spotsLeftSentence, topTitle } from "./format.js";
 import { displayName, firstName, playerTapAction } from "./matchLogic.js";
 
@@ -139,7 +141,8 @@ export function PromotionBanner({ court, event, onDismiss }) {
 
 // action: "menu" (lo puedo sacar: el menú trae "Ver ficha"), "card" (abre la
 // ficha directo) o null (un externo que no puedo sacar: no es botón).
-function PlayerTile({ player, isMe, mineGuest, action, onTap }) {
+// dropPending: chip "Pidió la baja" (0e) para quien lo puede bajar o para mi invitado.
+function PlayerTile({ player, isMe, mineGuest, action, dropPending, onTap }) {
   const label = isMe ? "Vos" : player.type === "GUEST" ? firstName(player.name) || "Invitado" : displayName(player.name);
   const sub =
     player.type === "GUEST"
@@ -155,9 +158,11 @@ function PlayerTile({ player, isMe, mineGuest, action, onTap }) {
     <>
       <span className="truncate">{label}</span>
       {sub ? <small className="truncate text-xs text-white/55">{sub}</small> : null}
+      {dropPending ? <DropPendingChip className="mt-0.5 self-start" /> : null}
     </>
   );
   const testId = `match-player-${player.registration_id}`;
+  const ariaName = dropPending ? `${label}, pidió la baja` : label;
   if (!action) {
     return (
       <div className={className} data-testid={testId}>
@@ -171,7 +176,7 @@ function PlayerTile({ player, isMe, mineGuest, action, onTap }) {
       type="button"
       onClick={(e) => onTap(e.currentTarget)}
       aria-haspopup={menu ? "menu" : "dialog"}
-      aria-label={menu ? `${label}: opciones` : isMe ? "Ver tu ficha" : `Ver ficha de ${label}`}
+      aria-label={menu ? `${ariaName}: opciones` : isMe ? "Ver tu ficha" : `Ver ficha de ${ariaName}`}
       data-testid={testId}
       className={cn(className, "focus-ring hover:bg-white/10")}
     >
@@ -203,13 +208,19 @@ export function CourtCard({ court, viewerId, isMine, canRegister, busy, onPickSl
       <div className="grid grid-cols-2 gap-1.5">
         {court.players.map((p) => {
           const action = playerTapAction(p, canRemovePlayer(p));
+          const isMe = p.type === "USER" && p.user_id === viewerId;
+          const mineGuest = p.type === "GUEST" && p.created_by_user_id === viewerId;
+          // Mi propia baja pedida ya se ve en la barra de abajo.
+          const dropPending =
+            !isMe && (Boolean(p.drop_pending) || (mineGuest && isPending(dropStateOf(p).request)));
           return (
             <PlayerTile
               key={p.registration_id}
               player={p}
-              isMe={p.type === "USER" && p.user_id === viewerId}
-              mineGuest={p.type === "GUEST" && p.created_by_user_id === viewerId}
+              isMe={isMe}
+              mineGuest={mineGuest}
               action={action}
+              dropPending={dropPending}
               onTap={action === "menu" ? (anchor) => onPlayer(p, court, anchor) : () => onPlayerCard(p)}
             />
           );

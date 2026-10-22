@@ -41,6 +41,32 @@ class CancelRequest(BaseModel):
     intent: Literal["undo", "notify_group"] | None = None
 
 
+def _short_text_or_none(value):
+    if value is None:
+        return None
+    value = str(value).strip()
+    return value or None
+
+
+class DropRequestCreate(BaseModel):
+    """Rediseño UX 0e: pedir la baja cerca del partido. El motivo es opcional."""
+    reason: str | None = Field(None, max_length=200)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _strip_reason(cls, value):
+        return _short_text_or_none(value)
+
+
+class DropRequestDeny(BaseModel):
+    note: str | None = Field(None, max_length=200)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _strip_note(cls, value):
+        return _short_text_or_none(value)
+
+
 class MoveRequest(BaseModel):
     to_court_id: str = Field(..., description="UUID de la cancha destino")
 

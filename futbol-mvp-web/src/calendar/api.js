@@ -46,6 +46,8 @@ export async function apiFetch(path, { method = "GET", body, headers } = {}) {
     const error = new Error(msg);
     error.status = res.status;
     error.detail = detail;
+    // 0e: la baja que hay que pedir vuelve con 409 y code DROP_NEEDS_APPROVAL.
+    error.code = data?.code;
     throw error;
   }
 

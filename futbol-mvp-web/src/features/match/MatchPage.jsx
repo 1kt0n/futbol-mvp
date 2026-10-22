@@ -3,6 +3,10 @@
 // - "Me anoto" en un toque: el servidor asigna la cancha (o la espera) y el toast
 //   trae "Deshacer". Tocar "Libre" en una cancha elige esa cancha.
 // - "No puedo ir" pregunta quién toma el lugar; a menos de 24 h, avisa al grupo.
+//   Cerca del partido (0e, DROP_APPROVAL_HOURS) la baja propia o de un invitado
+//   propio se pide: abre la hoja de drops/ y la acepta un organizador. Quién la
+//   pide lo dice el server (drop_needs_approval / my_drop); si igual llega el 409
+//   DROP_NEEDS_APPROVAL, se abre la hoja.
 // - Compartir, Invitar y la baja viven en ?sheet= (el atrás de Android los cierra).
 // - Tocar a un jugador abre su ficha (?sheet=ficha-<registration_id>); quien puede
 //   sacarlo ve antes un menú con "Ver ficha" y "Quitar del partido".
@@ -14,6 +18,9 @@ import { Menu, toast, useSheetParam } from "../../design/ui/overlay/index.js";
 import { usePullToRefresh } from "../../design/usePullToRefresh.js";
 import { canAccessAdmin } from "../../permissions/can.js";
 import ActionBar from "../../shell/ActionBar.jsx";
+import { DropAcceptedNotice, DropRequestStatus } from "../drops/DropParts.jsx";
+import { dropStateOf, isDropNeedsApproval, isPending, windowLabel } from "../drops/dropRule.js";
+import { useDropFlow } from "../drops/useDropFlow.jsx";
 import { PlayerCardSheet } from "../playerCard/PlayerCardSheet.jsx";
 import { usePlayerCards } from "../playerCard/usePlayerCards.js";
 import {
@@ -120,6 +127,9 @@ export default function MatchPage({ eventId }) {
     }
   }, [eventId]);
 
+  // Pedir la baja / "Al final voy" (0e): la hoja se monta una vez abajo.
+  const drops = useDropFlow({ ui: "match", onChanged: load });
+
   useEffect(() => {
     load();
     getOpenEvents()
@@ -143,6 +153,8 @@ export default function MatchPage({ eventId }) {
   const summary = useMemo(() => summarize(courts), [courts]);
   const phase = matchPhase(event, summary);
   const mine = myState(data);
+  // {needsApproval, request}: si mi baja hay que pedirla y la última pedida (PENDING | DENIED).
+  const myDrop = dropStateOf(mine.kind === "confirmed" ? data?.viewer?.registration : null);
   const late = event ? isLate(event.starts_at) : false;
   const link = matchUrl(eventId);
 
@@ -201,14 +213,41 @@ export default function MatchPage({ eventId }) {
     }
   }
 
-  async function undoRegistration(registrationId, doneText) {
+  // Los primeros 10 min el server deja la baja libre; pasado eso, a menos de
+  // DROP_APPROVAL_HOURS responde 409 DROP_NEEDS_APPROVAL y se abre la hoja de pedirla.
+  async function undoRegistration(registrationId, doneText, guestName) {
     try {
       await cancelRegistration(registrationId, "undo");
       toast({ title: doneText });
     } catch (e) {
-      toast({ kind: "error", title: errorMessage(e) });
+      if (isDropNeedsApproval(e)) askDrop(registrationId, guestName);
+      else toast({ kind: "error", title: errorMessage(e) });
     }
     load();
+  }
+
+  // ---------- Bajas pedidas (0e) ----------
+
+  function askDrop(registrationId, guestName) {
+    drops.ask({ registrationId, startsAt: event?.starts_at, guestName: guestName || undefined });
+  }
+
+  function guestLabel(player) {
+    return firstName(player?.name) || "Tu invitado";
+  }
+
+  /** Sacar a alguien (menú del jugador o "Quitar" en Invitar): a mi invitado, cerca del partido, se le pide la baja. */
+  function startRemove(player, court) {
+    const drop = dropStateOf(player);
+    if (court && drop.needsApproval) {
+      if (isPending(drop.request)) {
+        toast({ kind: "info", title: `Ya pediste la baja de ${guestLabel(player)}.` });
+      } else {
+        askDrop(player.registration_id, guestLabel(player));
+      }
+      return;
+    }
+    setRemoveTarget({ player, court });
   }
 
   async function doRegister(body, { retryAlternative = false } = {}) {
@@ -264,6 +303,12 @@ export default function MatchPage({ eventId }) {
   }
 
   function openLeave() {
+    // Cerca del partido no hay "¿Liberás tu lugar?": la baja se pide (y con una ya
+    // pedida, la acción es "Al final voy", que vive en el estado de la barra).
+    if (mine.kind === "confirmed" && myDrop.needsApproval) {
+      if (!isPending(myDrop.request)) askDrop(mine.registrationId);
+      return;
+    }
     setLeaveDoneHref("");
     sheets.open("baja");
   }
@@ -294,7 +339,13 @@ export default function MatchPage({ eventId }) {
         toast({ title: takerName ? `Liberaste tu lugar. Lo toma ${takerName}.` : "Liberaste tu lugar." });
       }
     } catch (e) {
-      toast({ kind: "error", title: errorMessage(e) });
+      if (isDropNeedsApproval(e)) {
+        // Dato viejo (por ejemplo, pasaron los 10 min de gracia con la pantalla abierta).
+        sheets.close();
+        askDrop(mine.registrationId);
+      } else {
+        toast({ kind: "error", title: errorMessage(e) });
+      }
     } finally {
       setBusy("");
     }
@@ -303,12 +354,15 @@ export default function MatchPage({ eventId }) {
 
   async function leaveWaitlist() {
     if (mine.kind !== "waitlist") return;
+    const registrationId = mine.registrationId;
     setBusy("leave");
     try {
-      await cancelRegistration(mine.registrationId);
+      await cancelRegistration(registrationId);
       toast({ title: "Saliste de la lista de espera." });
     } catch (e) {
-      toast({ kind: "error", title: errorMessage(e) });
+      // Salir de la espera es libre; el 409 solo llega si entró desde la espera mientras tanto.
+      if (isDropNeedsApproval(e)) askDrop(registrationId);
+      else toast({ kind: "error", title: errorMessage(e) });
     } finally {
       setBusy("");
     }
@@ -326,7 +380,13 @@ export default function MatchPage({ eventId }) {
       toast({ title: taker ? `Sacaste a ${name}. Lo toma ${taker}.` : `Sacaste a ${name}.` });
       setRemoveTarget(null);
     } catch (e) {
-      toast({ kind: "error", title: errorMessage(e) });
+      if (isDropNeedsApproval(e)) {
+        // Mi invitado, cerca del partido, con un dato viejo: se pide su baja.
+        setRemoveTarget(null);
+        askDrop(target.player.registration_id, guestLabel(target.player));
+      } else {
+        toast({ kind: "error", title: errorMessage(e) });
+      }
     } finally {
       setBusy("");
     }
@@ -352,7 +412,7 @@ export default function MatchPage({ eventId }) {
         title: `Sumaste a ${firstName(name)} en ${courtPhrase(r.court_name)}.`,
         action: {
           label: "Deshacer",
-          onClick: () => undoRegistration(r.registration_id, `Listo: sacamos a ${firstName(name)}.`),
+          onClick: () => undoRegistration(r.registration_id, `Listo: sacamos a ${firstName(name)}.`, firstName(name)),
         },
       });
       return true;
@@ -425,20 +485,36 @@ export default function MatchPage({ eventId }) {
       : []),
   ];
 
-  const playerMenuItems =
-    menu?.kind === "player"
-      ? [
-          ...(menu.court && hasPlayerCard(menu.player)
-            ? [{ label: "Ver ficha", onSelect: () => openPlayerCard(menu.player), testId: "menu-player-card" }]
-            : []),
-          {
-            label: menu.court ? "Quitar del partido" : "Sacar de la espera",
-            tone: "danger",
-            onSelect: () => setRemoveTarget({ player: menu.player, court: menu.court }),
-            testId: "menu-remove-player",
-          },
-        ]
-      : [];
+  function buildPlayerMenu(player, court) {
+    const items =
+      court && hasPlayerCard(player)
+        ? [{ label: "Ver ficha", onSelect: () => openPlayerCard(player), testId: "menu-player-card" }]
+        : [];
+    // my_drop solo llega en mis invitados; drop_pending, a quien lo puede bajar.
+    const drop = court ? dropStateOf(player) : { needsApproval: false, request: null };
+    if (drop.needsApproval && isPending(drop.request)) {
+      const name = guestLabel(player);
+      items.push({
+        label: "Al final va",
+        hint: `Retirás la baja que pediste para ${name}`,
+        onSelect: () => drops.withdraw(player.registration_id, name),
+        testId: "menu-drop-withdraw",
+      });
+      return items;
+    }
+    let hint;
+    if (drop.needsApproval) hint = `${windowLabel(config.dropApprovalHours)}: la acepta un organizador`;
+    else if (court && player.drop_pending) hint = "Pidió la baja: sacarlo la acepta";
+    items.push({
+      label: court ? "Quitar del partido" : "Sacar de la espera",
+      hint,
+      tone: "danger",
+      onSelect: () => startRemove(player, court),
+      testId: "menu-remove-player",
+    });
+    return items;
+  }
+  const playerMenuItems = menu?.kind === "player" ? buildPlayerMenu(menu.player, menu.court) : [];
 
   return (
     <div
@@ -478,6 +554,7 @@ export default function MatchPage({ eventId }) {
             }}
           />
         ) : null}
+        <DropAcceptedNotice resolutions={data.viewer?.drop_resolutions} startsAt={event.starts_at} />
 
         <MatchHero
           event={event}
@@ -527,6 +604,8 @@ export default function MatchPage({ eventId }) {
         phase={phase}
         isOpen={isOpen}
         mine={mine}
+        myDrop={myDrop}
+        dropBusy={drops.busy}
         summary={summary}
         busy={busy}
         pendingVotes={pendingVotes}
@@ -534,6 +613,8 @@ export default function MatchPage({ eventId }) {
         onLeave={openLeave}
         onLeaveWaitlist={leaveWaitlist}
         onGuest={() => sheets.open("invitar")}
+        onWithdrawDrop={() => drops.withdraw(mine.registrationId)}
+        onAskDropAgain={() => askDrop(mine.registrationId)}
       />
 
       <Menu
@@ -570,7 +651,10 @@ export default function MatchPage({ eventId }) {
         guests={guests}
         busy={busy === "guest"}
         onAdd={submitGuest}
-        onRemove={(g) => setRemoveTarget({ player: g, court: g.court || null })}
+        onRemove={(g) => startRemove(g, g.court || null)}
+        dropBusy={drops.busy}
+        onWithdrawDrop={(g) => drops.withdraw(g.registration_id, guestLabel(g))}
+        onAskDropAgain={(g) => askDrop(g.registration_id, guestLabel(g))}
       />
       <LeaveDialog
         open={sheets.isOpen("baja") && (mine.kind === "confirmed" || Boolean(leaveDoneHref))}
@@ -608,28 +692,65 @@ export default function MatchPage({ eventId }) {
         onConfirm={confirmRemove}
         onCancel={() => setRemoveTarget(null)}
       />
+      {drops.sheet}
     </div>
   );
 }
 
-function MatchActionBar({ phase, isOpen, mine, summary, busy, pendingVotes, onRegister, onLeave, onLeaveWaitlist, onGuest }) {
+function MatchActionBar({
+  phase,
+  isOpen,
+  mine,
+  myDrop,
+  dropBusy,
+  summary,
+  busy,
+  pendingVotes,
+  onRegister,
+  onLeave,
+  onLeaveWaitlist,
+  onGuest,
+  onWithdrawDrop,
+  onAskDropAgain,
+}) {
   let content = null;
   if (mine.kind === "confirmed" && phase !== "played") {
+    // Con la baja ya pedida, la acción es "Al final voy" (en el estado): no hay "No puedo ir".
+    const showLeave = !(myDrop.needsApproval && isPending(myDrop.request));
+    const buttons = Number(isOpen) + Number(showLeave);
     content = (
       <div className="space-y-2.5">
         <p className="text-base font-semibold" data-testid="match-my-status">
           Estás en {mine.court ? courtPhrase(mine.court.name) : "el partido"}
         </p>
-        <div className={cn("grid gap-2.5", isOpen ? "grid-cols-2" : "grid-cols-1")}>
-          {isOpen ? (
-            <button type="button" onClick={onGuest} className={BTN_SECONDARY} data-testid="match-guest-btn">
-              + Invitado
-            </button>
-          ) : null}
-          <button type="button" onClick={onLeave} disabled={busy === "leave"} className={BTN_SECONDARY} data-testid="match-leave-btn">
-            No puedo ir
-          </button>
-        </div>
+        {myDrop.request ? (
+          <DropRequestStatus
+            request={myDrop.request}
+            busy={dropBusy}
+            onWithdraw={onWithdrawDrop}
+            onAskAgain={myDrop.needsApproval ? onAskDropAgain : undefined}
+          />
+        ) : null}
+        {buttons ? (
+          <div className={cn("grid gap-2.5", buttons === 2 ? "grid-cols-2" : "grid-cols-1")}>
+            {isOpen ? (
+              <button type="button" onClick={onGuest} className={BTN_SECONDARY} data-testid="match-guest-btn">
+                + Invitado
+              </button>
+            ) : null}
+            {showLeave ? (
+              <button
+                type="button"
+                onClick={onLeave}
+                disabled={busy === "leave" || dropBusy}
+                className={BTN_SECONDARY}
+                data-testid="match-leave-btn"
+              >
+                No puedo ir
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     );
   } else if (mine.kind === "waitlist" && phase !== "played") {

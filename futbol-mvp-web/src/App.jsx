@@ -12,6 +12,9 @@ import { pickNextEvent } from "./features/match/pickNextEvent.js";
 import { InvitedByChip, PlayerCardSheet } from "./features/playerCard/PlayerCardSheet.jsx";
 import { PLAYER_LEVEL_LABELS, initials } from "./features/playerCard/playerLabels.js";
 import { usePlayerCards } from "./features/playerCard/usePlayerCards.js";
+import { DropAcceptedNotice, DropPendingChip, DropRequestStatus } from "./features/drops/DropParts.jsx";
+import { dropStateOf, isDenied, isDropNeedsApproval, isPending } from "./features/drops/dropRule.js";
+import { useDropFlow } from "./features/drops/useDropFlow.jsx";
 
 const API_BASE = (
   import.meta.env.VITE_API_URL ||
@@ -117,7 +120,11 @@ async function apiFetch(path, { method = "GET", body, actorOverride } = {}) {
         : Array.isArray(detail)
           ? detail.map((x) => x?.msg).filter(Boolean).join(" | ") || `HTTP ${res.status}`
           : `HTTP ${res.status}`;
-    throw new Error(msg);
+    const error = new Error(msg);
+    // 0e: la baja que hay que pedir vuelve con 409 y code DROP_NEEDS_APPROVAL.
+    error.status = res.status;
+    error.code = data?.code;
+    throw error;
   }
 
   return data;
@@ -323,7 +330,7 @@ function SlotGrid({ court, canRegister, isAdmin, dragRef, onRegisterSelf, onPlay
 // ── Court card (spatial layout) ────────────────────────────────────────────
 function CourtCard({
   court, courts, busy, eventStatus, onRegisterSelf, onCancel, onMove, onPlayerClick,
-  isAdmin, dragRef, viewerId, viewerRegistered,
+  isAdmin, dragRef, viewerId, viewerRegistered, dropBusy, onAskDrop, onWithdrawDrop,
 }) {
   const pct = court.capacity > 0 ? Math.round((court.occupied / court.capacity) * 100) : 0;
   const canRegister = eventStatus === "OPEN" && court.is_open;
@@ -406,7 +413,14 @@ function CourtCard({
             // isAdmin = puede gestionar esta cancha (registrations.manage o capitán).
             const isMe = !!viewerId && p.type === "USER" && p.user_id === viewerId;
             const isMyGuest = !!viewerId && p.type === "GUEST" && p.created_by_user_id === viewerId;
-            const canRemove = isMe || isMyGuest || isAdmin;
+            // 0e: baja pedida (propia o de un invitado propio). Con la pedida PENDING no se
+            // ofrece "No puedo ir"/"Quitar": la fila muestra el estado y "Al final voy".
+            const drop = isMe || isMyGuest ? dropStateOf(p) : null;
+            const dropRequest = drop?.request;
+            const showDropStatus = isPending(dropRequest) || isDenied(dropRequest);
+            // Si ya no hace falta pedirla (regla apagada, fuera de la ventana), "No puedo ir"
+            // vuelve: la baja libre retira la pedida (WITHDRAWN).
+            const canRemove = (isMe || isMyGuest || isAdmin) && !(drop?.needsApproval && isPending(dropRequest));
             const canMoveHere = isAdmin && courts.length > 1;
             return (
             <div
@@ -418,6 +432,11 @@ function CourtCard({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs text-white/70 truncate">{p.name}</span>
+                  {p.drop_pending && (
+                    <span className="shrink-0" data-testid={`player-drop-pending-${p.registration_id}`}>
+                      <DropPendingChip />
+                    </span>
+                  )}
                   {p.type === "USER" && p.player_level && (
                     <span className="shrink-0 text-[10px] text-white/35">
                       {PLAYER_LEVEL_LABELS[p.player_level] || p.player_level}
@@ -430,6 +449,22 @@ function CourtCard({
                     className="mt-1"
                     data-testid={`player-invited-by-${p.registration_id}`}
                   />
+                )}
+                {showDropStatus && (
+                  // Los botones del estado no abren la ficha del jugador (el click de la fila).
+                  <div
+                    className="mt-1"
+                    data-testid={`player-drop-status-${p.registration_id}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <DropRequestStatus
+                      request={dropRequest}
+                      guestName={isMe ? undefined : shortName(p.name)}
+                      busy={busy || dropBusy}
+                      onWithdraw={() => onWithdrawDrop?.(p, isMe)}
+                      onAskAgain={drop.needsApproval ? () => onAskDrop?.(p, isMe) : undefined}
+                    />
+                  </div>
                 )}
               </div>
               {canMoveHere && (
@@ -526,6 +561,10 @@ export default function App() {
 
   // Pull-to-refresh (must be called unconditionally before any early returns)
   const { pulling, pullY, handlers: ptrHandlers } = usePullToRefresh(load);
+
+  // 0e: a menos de N h del partido la baja propia (o de un invitado propio) se pide y la
+  // acepta un organizador. La hoja se monta una vez abajo; al pedir o retirar, se recarga.
+  const drops = useDropFlow({ ui: "legacy", onChanged: () => load(), hours: appConfig?.dropApprovalHours });
 
   const canUse = useMemo(() => actorUserId.trim().length > 0, [actorUserId]);
 
@@ -952,6 +991,8 @@ export default function App() {
     }
   }
 
+  // Devuelve true si el server pide que la baja se pida (409 DROP_NEEDS_APPROVAL): en
+  // ese caso no muestra el error, y quien llama abre la hoja.
   async function cancelReg(registrationId, successText = "Se dio de baja la inscripción.") {
     setErr("");
     setBusy(true);
@@ -959,11 +1000,34 @@ export default function App() {
       await apiFetch(`/registrations/${registrationId}/cancel`, { method: "POST" });
       toast({ kind: "success", title: "Listo", text: successText });
       await load();
+      return false;
     } catch (e) {
+      if (isDropNeedsApproval(e)) return true;
       setErr(e.message);
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  // Hoja "¿No podés ir el {día}?" / "¿{Invitado} no puede ir?".
+  function askDrop(reg, isMe) {
+    drops.ask({
+      registrationId: reg.registration_id,
+      startsAt: data?.event?.starts_at,
+      guestName: isMe ? null : shortName(reg.name),
+    });
+  }
+
+  // "No puedo ir" / "Quitar" en una fila de cancha. Dentro de la ventana (y sin una
+  // pedida abierta) abre la hoja de pedir la baja en vez de la confirmación.
+  function askCancel(reg, { court, isMe }) {
+    const drop = dropStateOf(reg);
+    if (drop.needsApproval && !isPending(drop.request)) {
+      askDrop(reg, isMe);
+      return;
+    }
+    setPendingCancel({ reg, court, isMe, inWaitlist: false });
   }
 
   async function confirmPendingCancel() {
@@ -972,8 +1036,13 @@ export default function App() {
     const text = pc.isMe
       ? (pc.inWaitlist ? "Saliste de la lista de espera." : "Liberaste tu lugar.")
       : `Sacaste a ${shortName(pc.reg.name)}.`;
-    await cancelReg(pc.reg.registration_id, text);
+    const needsApproval = await cancelReg(pc.reg.registration_id, text);
     setPendingCancel(null);
+    if (needsApproval) {
+      // Dato viejo: la baja ya hay que pedirla. Se abre la hoja y se refrescan las filas.
+      askDrop(pc.reg, pc.isMe);
+      load();
+    }
   }
 
   async function moveReg(registrationId, toCourtId) {
@@ -1182,6 +1251,13 @@ export default function App() {
           </Banner>
         ) : (
           <>
+            {/* 0e: "Tu baja del jueves fue aceptada." mientras el partido no se finalice. */}
+            <DropAcceptedNotice
+              resolutions={viewer.drop_resolutions}
+              startsAt={event.starts_at}
+              className="mt-5"
+            />
+
             <div className="mt-5 rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl shadow-black/10">
               <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                 <div className="min-w-0">
@@ -1245,13 +1321,16 @@ export default function App() {
                   busy={busy}
                   eventStatus={event.status}
                   onRegisterSelf={(courtId) => setConfirmCourtId(courtId)}
-                  onCancel={(reg, { court, isMe }) => setPendingCancel({ reg, court, isMe, inWaitlist: false })}
+                  onCancel={askCancel}
                   onMove={moveReg}
                   onPlayerClick={handleOpenPlayerCard}
                   isAdmin={canManageCourt(c.court_id)}
                   dragRef={dragRef}
                   viewerId={viewerId}
                   viewerRegistered={viewerRegistered}
+                  dropBusy={drops.busy}
+                  onAskDrop={askDrop}
+                  onWithdrawDrop={(reg, isMe) => drops.withdraw(reg.registration_id, isMe ? null : shortName(reg.name))}
                 />
               ))}
             </div>
@@ -1444,6 +1523,9 @@ export default function App() {
         </Dialog>
       );
     })()}
+
+    {/* 0e: "Pedir la baja" (dentro de la ventana) */}
+    {drops.sheet}
 
     {/* Confirm registration modal */}
     {(() => {

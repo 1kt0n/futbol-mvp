@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from app import settings
 from app.settings import engine
+from app.utils import drop_requests
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -54,7 +55,9 @@ def finalize_due_events(conn, after_minutes: int) -> list[str]:
                     and a.action = 'REOPEN_EVENT'
                     and a.created_at >= now() - make_interval(mins => CAST(:after_minutes AS int))
               )
-            for update skip locked
+            -- NO KEY: no choca con el FOR KEY SHARE de las FK (audit, bajas pedidas) y así
+            -- no se traba con aceptar, rechazar o retirar una baja pedida (0e).
+            for no key update skip locked
         )
         update public.events e
         set status = 'FINALIZED', finalized_at = now(), updated_at = now()
@@ -75,6 +78,8 @@ def finalize_due_events(conn, after_minutes: int) -> list[str]:
                 "after_minutes": after_minutes,
             }),
         })
+    # Rediseño UX 0e: las bajas pedidas que nadie resolvió vencen (el jugador queda como que fue).
+    drop_requests.expire_for_events(conn, [r["id"] for r in rows])
     return [r["id"] for r in rows]
 
 

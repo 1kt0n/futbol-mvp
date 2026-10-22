@@ -25,6 +25,7 @@ from app.schemas import (
 from app.utils.datetime_parser import parse_client_datetime
 from app.utils.permissions import require_permission, get_effective_permissions
 from app.routers.events import fill_from_waitlist, lock_event_occupancy
+from app.utils import drop_requests
 from app.utils.security import (
     gen_share_code,
     gen_salt,
@@ -886,6 +887,9 @@ def finalize_event(event_id: str, actor_user_id: str = Depends(get_actor_user_id
             "actor_user_id": actor_user_id,
             "metadata": f'{{"previous_status": "{event["status"]}"}}'
         })
+
+        # Rediseño UX 0e: las bajas pedidas que nadie resolvió vencen (el jugador queda como que fue).
+        drop_requests.expire_for_events(conn, [event_id], actor_user_id)
 
     return {"event_id": event_id, "status": "FINALIZED", "message": "Evento finalizado (archivado) exitosamente."}
 

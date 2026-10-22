@@ -19,7 +19,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.settings import engine, EVENT_ACCESS_ENABLED, EXTERNAL_REGISTRATION_ENABLED
-from app.schemas import EventUnlockRequest, ExternalRegisterRequest
+from app.schemas import DropRequestCreate, EventUnlockRequest, ExternalRegisterRequest
+from app.utils import drop_requests
+from app.utils.audit import write_audit
 from app.utils.event_access_token import issue_event_grant, verify_event_grant
 from app.utils.security import verify_event_password, gen_management_token, hash_management_token
 from app.utils.contact_crypto import encrypt_contact, decrypt_contact, contact_fingerprint
@@ -390,10 +392,10 @@ def register_external(
 def _load_participation(conn, management_token: str):
     """Devuelve la fila de participación por token (con flag `expired`), o None."""
     return conn.execute(text("""
-        SELECT r.id, r.event_id, r.status, r.court_id, r.guest_name, r.position,
+        SELECT r.id, r.event_id, r.status, r.court_id, r.guest_name, r.position, r.created_at,
                (r.management_token_expires_at IS NOT NULL
                 AND r.management_token_expires_at < now()) AS expired,
-               e.title, e.starts_at, e.location_name,
+               e.title, e.starts_at, e.location_name, e.status AS event_status,
                c.name AS court_name
         FROM public.event_registrations r
         JOIN public.events e ON e.id = r.event_id
@@ -411,8 +413,12 @@ def get_participation(management_token: str):
     with engine.connect() as conn:
         p = _load_participation(conn, management_token)
 
-    if not p or p["expired"]:
-        raise HTTPException(status_code=404, detail="INVALID_MANAGEMENT_TOKEN")
+        if not p or p["expired"]:
+            raise HTTPException(status_code=404, detail="INVALID_MANAGEMENT_TOKEN")
+
+        drop_needs_approval = _external_drop_needs_approval(conn, p)
+        drop_request = drop_requests.latest_for_registrations(conn, [str(p["id"])]).get(str(p["id"]))
+        drop_resolution = drop_requests.approved_resolution(conn, p["id"]) if p["status"] == "CANCELLED" else None
 
     return {
         "participation_id": str(p["id"]),
@@ -425,7 +431,45 @@ def get_participation(management_token: str):
             "starts_at": str(p["starts_at"]),
             "location_name": p["location_name"],
         },
+        # Rediseño UX 0e: cerca del partido la baja se pide y la acepta un organizador.
+        "drop_needs_approval": drop_needs_approval,
+        "drop_request": drop_request,
+        "drop_resolution": drop_resolution,
     }
+
+
+def _external_drop_needs_approval(conn, p) -> bool:
+    """Misma regla que la baja de un miembro, con el externo como 'self' y sin exenciones."""
+    if p["event_status"] == "FINALIZED":
+        return False
+    needs, _ = drop_requests.check(
+        source="self", reg_status=p["status"], starts_at=p["starts_at"], created_at=p["created_at"],
+        pseudo=drop_requests.pseudo_exempt(conn, p["event_id"], p["court_name"]), exemption=None, rule_on=drop_requests.rule_enabled(conn),
+    )
+    return needs
+
+
+def _lock_participation(conn, token_hash: str):
+    """Lock del partido y de la fila (mismo orden que el alta), o 404."""
+    pre = conn.execute(text("""
+        SELECT event_id FROM public.event_registrations WHERE management_token_hash = :h
+    """), {"h": token_hash}).mappings().first()
+    if pre:
+        lock_event_occupancy(conn, pre["event_id"])
+    p = conn.execute(text("""
+        SELECT r.id, r.event_id, r.status, r.court_id, r.created_at,
+               (r.management_token_expires_at IS NOT NULL
+                AND r.management_token_expires_at < now()) AS expired,
+               e.status AS event_status, e.starts_at, c.name AS court_name
+        FROM public.event_registrations r
+        JOIN public.events e ON e.id = r.event_id
+        LEFT JOIN public.event_courts c ON c.id = r.court_id
+        WHERE r.management_token_hash = :h
+        FOR UPDATE OF r
+    """), {"h": token_hash}).mappings().first()
+    if not p or p["expired"]:
+        raise HTTPException(status_code=404, detail="INVALID_MANAGEMENT_TOKEN")
+    return p
 
 
 @router.post("/public/participations/{management_token}/cancel")
@@ -435,31 +479,20 @@ def cancel_participation(management_token: str):
 
     token_hash = hash_management_token(management_token)
     with engine.begin() as conn:
-        # El lock del partido va antes que el de la fila (mismo orden que el alta).
-        pre = conn.execute(text("""
-            SELECT event_id FROM public.event_registrations WHERE management_token_hash = :h
-        """), {"h": token_hash}).mappings().first()
-        if pre:
-            lock_event_occupancy(conn, pre["event_id"])
-        p = conn.execute(text("""
-            SELECT id, event_id, status, court_id, management_token_expires_at
-            FROM public.event_registrations
-            WHERE management_token_hash = :h
-            FOR UPDATE
-        """), {"h": token_hash}).mappings().first()
-
-        if not p:
-            raise HTTPException(status_code=404, detail="INVALID_MANAGEMENT_TOKEN")
-
-        expired = conn.execute(text("""
-            SELECT (management_token_expires_at IS NOT NULL AND management_token_expires_at < now()) AS expired
-            FROM public.event_registrations WHERE id = :id
-        """), {"id": p["id"]}).mappings().first()["expired"]
-        if expired:
-            raise HTTPException(status_code=404, detail="INVALID_MANAGEMENT_TOKEN")
+        p = _lock_participation(conn, token_hash)
 
         if p["status"] == "CANCELLED":
             return {"status": "CANCELLED", "promoted": False}
+        if p["event_status"] == "FINALIZED":
+            raise HTTPException(status_code=400, detail="El partido ya se finalizó.")
+
+        # Rediseño UX 0e: cerca del partido la baja se pide (POST .../drop-request).
+        needs_approval, rule_metadata = drop_requests.check(
+            source="self", reg_status=p["status"], starts_at=p["starts_at"], created_at=p["created_at"],
+            pseudo=drop_requests.pseudo_exempt(conn, p["event_id"], p["court_name"]), exemption=None, rule_on=drop_requests.rule_enabled(conn),
+        )
+        if needs_approval:
+            return drop_requests.conflict_response()
 
         freed_court_id = p["court_id"]
         conn.execute(text("""
@@ -474,11 +507,55 @@ def cancel_participation(management_token: str):
         """), {
             "event_id": p["event_id"],
             "target_registration_id": p["id"],
-            "metadata": json.dumps({"source": "self_cancel"}),
+            "metadata": json.dumps({"source": "self_cancel", **rule_metadata}),
         })
+        drop_requests.close_pending(conn, event_id=p["event_id"], registration_id=p["id"],
+                                    status="WITHDRAWN", actor_user_id=None, via="free_cancel")
 
         promoted_id = promote_first_waitlist(
             conn, p["event_id"], freed_court_id, None, source="auto_from_external_cancel"
         )
 
     return {"status": "CANCELLED", "promoted": promoted_id is not None}
+
+
+@router.post("/public/participations/{management_token}/drop-request")
+def request_external_drop(management_token: str, request: Request, body: DropRequestCreate | None = None):
+    """Rediseño UX 0e: el externo pide la baja con su link; sigue anotado hasta que la aceptan."""
+    if not (EVENT_ACCESS_ENABLED and EXTERNAL_REGISTRATION_ENABLED):
+        raise HTTPException(status_code=404, detail="INVALID_MANAGEMENT_TOKEN")
+    rate_limit(f"drop-request-ext:{client_ip(request)}", max_hits=10, window_seconds=3600)
+
+    with engine.begin() as conn:
+        p = _lock_participation(conn, hash_management_token(management_token))
+        if p["status"] == "CANCELLED":
+            raise HTTPException(status_code=400, detail="La inscripción ya está cancelada")
+        if p["event_status"] == "FINALIZED":
+            raise HTTPException(status_code=400, detail="El partido ya se finalizó.")
+        if not _external_drop_needs_approval(conn, p):
+            raise HTTPException(status_code=400, detail="No hace falta pedirla: la baja se puede hacer directamente.")
+
+        row, created = drop_requests.create(
+            conn, event_id=p["event_id"], registration_id=p["id"],
+            requested_by_user_id=None, reason=body.reason if body else None,
+        )
+        if created:
+            write_audit(conn, event_id=p["event_id"], actor_user_id=None, action="DROP_REQUESTED",
+                        target_registration_id=p["id"],
+                        metadata={"source": "self_external", "drop_request_id": str(row["id"]),
+                                  "has_reason": bool(row["reason"])})
+        return {"drop_request": drop_requests.serialize(row), "created": created}
+
+
+@router.delete("/public/participations/{management_token}/drop-request")
+def withdraw_external_drop(management_token: str):
+    if not (EVENT_ACCESS_ENABLED and EXTERNAL_REGISTRATION_ENABLED):
+        raise HTTPException(status_code=404, detail="INVALID_MANAGEMENT_TOKEN")
+    with engine.begin() as conn:
+        p = _lock_participation(conn, hash_management_token(management_token))
+        closed = drop_requests.close_pending(conn, event_id=p["event_id"], registration_id=p["id"],
+                                             status="WITHDRAWN", actor_user_id=None, via="player")
+        if not closed:
+            raise HTTPException(status_code=409,
+                                detail="No hay una baja pedida: puede que ya la haya resuelto un organizador.")
+    return {"ok": True}
