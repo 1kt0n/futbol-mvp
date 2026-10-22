@@ -1,6 +1,6 @@
 # Estado del rediseño UX
 
-> Última actualización: **19/10/2026**. Este archivo es el punto de partida para retomar: qué está en producción, cómo se verificó, qué medir y qué sigue. El diseño completo está en [`rediseno-ux.md`](rediseno-ux.md); los datos de producción, en su sección 9.
+> Última actualización: **22/10/2026**. Este archivo es el punto de partida para retomar: qué está en producción, cómo se verificó, qué medir y qué sigue. El diseño completo está en [`rediseno-ux.md`](rediseno-ux.md); los datos de producción, en su sección 9.
 
 Prototipo clickeable (privado, se comparte desde su menú *Share*): https://claude.ai/artifact/RwnySzAF5dwFW1i3vFZDky
 
@@ -9,6 +9,7 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 - **En producción:** 0a (bajas propias, espera, menús), migración 020, 0c (finalizar solo, prendido a 240 min), barra inferior (1b, adelantada), 0d (Repetir por franja) y 0b (hojas, diálogos, menús y avisos en una sola primitiva, desde el 18/10).
 - **Deployada y apagada:** 1a (pantalla del partido `/p/:id`, "Me anoto" de un toque), en producción desde el 19/10 (`609e836`) detrás de dos flags apagados: la gente todavía no la ve. Ver "1a" abajo.
 - **Hecho en local, sin pushear:** las fichas de jugador con puntaje también en `/p/:id` (también detrás de los flags de la 1a). Ver "1a · fichas en `/p/:id`" abajo.
+- **Hecho en local, sin pushear (22/10):** **0e**, la baja cerca del partido la acepta un organizador (`d74dafb`). Necesita la migración 024 antes del push y después prender `DROP_APPROVAL_ENABLED`. Ver "0e" abajo.
 - **Lo próximo del plan:** prender los flags de la 1a (primero admins, después todos) → 2 (ciclo semanal) → 3b-1 (Claro y Oscuro a mano). Probar la 0b y la 1a en un iPhone real.
 - **Medición:** el **31/10** correr la consulta `SEGUIMIENTO` de [`consultas-comportamiento.sql`](consultas-comportamiento.sql) y comparar contra las metas de abajo.
 
@@ -87,6 +88,39 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 3. `MATCH_SCREEN_ENABLED=all`.
 4. Una semana después, medir con la consulta `PARTIDO` de `consultas-comportamiento.sql`.
 
+## 0e · La baja cerca del partido la acepta un organizador (hecha en local el 22/10)
+
+**Por qué:** antes de la 0a, el 403 de la baja propia era el control del organizador: el jugador le pedía la baja y
+él le exigía buscar reemplazo. Desde el 17/10 hubo 18 bajas en 5 días, y la espera (vacía en todo octubre) no cubrió
+ninguna. El martes 20/10 terminó 11/15. Plan, decisiones y desvíos: [`iteracion-0e-plan.md`](iteracion-0e-plan.md).
+
+**Qué cambia para la gente** (con `DROP_APPROVAL_ENABLED=true`):
+- **A menos de 48 h del inicio**, "No puedo ir", "Cancelar mi lugar" y "Quitar" a un invitado propio abren
+  "¿No podés ir el jueves?" con motivo opcional. La baja queda **pedida** y la persona **sigue anotada** hasta que
+  un organizador la acepta. La fila muestra "Baja pedida" y la acción "Al final voy". Pasa en la Home, el
+  Calendario, `/p/:id` y el link del externo.
+- **Siguen libres:** salir de la espera, los primeros 10 minutos después de anotarse, "Suplentes" (si hay canchas
+  reales), y admins y capitanes.
+- **Gestión › Bajas** (`registrations.manage`, con contador en la barra): Aceptar (libera el lugar y entra el
+  primero de la espera), Rechazar con nota, y Hablarle por WhatsApp. En la lista del partido, quien organiza ve el
+  chip "Pidió la baja", y bajar directo a esa persona también acepta la pedida.
+- **Al jugador:** ve "Tu baja del jueves fue aceptada" o "Tu baja no fue aceptada: <nota>". Si el partido se
+  finaliza sin respuesta, la pedida vence y queda como que fue.
+
+**Commits:** `d74dafb` (código y tests), más los docs.
+
+**Para prenderla:**
+1. Correr `migrations/024_drop_requests.sql` en el SQL Editor de Supabase, **antes** del push. Si se pushea antes,
+   la regla queda apagada sola y no se rompe nada.
+2. Push a `main`. Verificar que `/config` traiga `dropApprovalEnabled: false` y `dropApprovalHours: 48`.
+3. En Railway: `DROP_APPROVAL_ENABLED=true` y **Deploy**. Verificar `/config`.
+4. Avisar al grupo (borrador en el plan).
+
+**Medir** 2 semanas después de prenderla, con `BAJAS-0E` de [`consultas-comportamiento.sql`](consultas-comportamiento.sql):
+- `escapadas` = 0;
+- `resueltas_antes_pct` ≥ 90%;
+- menos huecos por partido que el 20/10 (11/15) y el 22/10 (36/40).
+
 ## Verificación del 18/10 (producción, 0b)
 
 - Push `9e5843b..4e82fe3`; Railway publicó el bundle nuevo (`index-4c4dyxQN.js`) en ~2 min.
@@ -122,7 +156,7 @@ Correr `SEGUIMIENTO` (al final de [`consultas-comportamiento.sql`](consultas-com
 
 | Métrica | Antes | Meta | Si no se cumple |
 |---|---|---|---|
-| `bajas_propias_pct` | ~29% (casi todas de admins) | > 50% | Revisar si el botón "No puedo ir" se ve; adelantar la 1a |
+| `bajas_propias_pct` | ~29% (casi todas de admins) | ~~> 50%~~ reemplazada por la 0e | Desde la 0e, a menos de 48 h la baja la acepta un organizador: medir con `BAJAS-0E` |
 | `promociones` | 7 en toda la historia | > 0 por semana con partidos llenos | Revisar `AUTO_CLOSE_ON_FULL` y la espera |
 | `auto_cierres` | — | 0 | Alguien prendió `AUTO_CLOSE_ON_FULL` |
 | `finalize_auto_pct` / `mediana_h_finalizacion` | 0% / 37,9 h | ≥ 90% / < 5 h | Ver si hay tráfico con sesión después de los partidos |
@@ -136,6 +170,7 @@ Correr `SEGUIMIENTO` (al final de [`consultas-comportamiento.sql`](consultas-com
 
 Detalle de cada iteración en [`rediseno-ux.md` §8.2 y §8.4](rediseno-ux.md).
 
+0. **0e · La baja la acepta un organizador**: hecha en local el 22/10 (`d74dafb`), a pedido del organizador antes de seguir con el rediseño. Falta la 024 en Supabase, el push y prender el flag. Ver "0e" arriba.
 1. **0b · Hojas y menús**: en producción desde el 18/10. Falta probarla en un iPhone real (sobre todo con el teclado abierto).
 2. **1a · Pantalla del partido `/p/:id`**: deployada el 19/10 (`609e836`) con los flags apagados, junto con lo que quedó de la 0b (`?sheet=`, deslizar, `Menu`). Falta prender los flags (admins → todos) y probarla en un teléfono real. Ver "1a" arriba.
 3. **2 · Ciclo semanal** (1-1,5 semanas): Repetir también desde la pantalla del partido, votar en lote con "No lo vi" y la invitación al ranking, avisos dirigidos (incluido el de promoción desde la espera), y Gestión como lista en vez de 9 pestañas.
@@ -164,6 +199,12 @@ Condicionadas a los datos: **3a** (mover entre canchas), **5** (partido fijo que
   - Con el mismo setup pasan `npm run e2e:a11y`, `e2e:events:screenshots` y `e2e:tournaments:screenshots`. Cada
     corrida de eventos da de alta 2 usuarios por proyecto y la API deja 5 altas por IP por hora (en memoria): para
     repetirla dentro de la hora hay que reiniciar la API local.
+- **Bajas pedidas (0e):** API local con `DROP_APPROVAL_ENABLED=true` y `DROP_APPROVAL_GRACE_MINUTES=0`, base con la
+  024 y los usuarios de `scripts/e2e_seed_admin.py`:
+  `E2E_WEB_URL=… E2E_API_URL=… E2E_ADMIN_PHONE=… E2E_ADMIN_PIN=… npx playwright test e2e/drop-requests.spec.ts --project=mobile-chrome --project=iphone-14`.
+  Corre el caso de la Home con `MATCH_SCREEN_ENABLED` apagado y el de `/p/:id` con `=all`. `tests/test_drop_requests_0e.py`
+  corre con `UX_0E_DB_TEST=1` y `DATABASE_URL` local. Ojo: `e2e:match` necesita la gracia en su valor normal (10),
+  porque prueba el Deshacer.
 - Deploy = push a `main` (Railway lo publica en ~1 minuto). Verificar con `/config` y con el bundle publicado.
 - Migraciones: a mano en el SQL Editor de Supabase, aditivas (expand-only), **antes** de deployar código que las use.
 - Variables en Railway: después de cambiarlas hay que tocar **Deploy** en el banner "Apply N changes"; si no, no se aplican.
@@ -184,5 +225,13 @@ Condicionadas a los datos: **3a** (mover entre canchas), **5** (partido fijo que
   - Falta probar en teléfonos reales el deslizar con el dedo, `window.open` a WhatsApp después de la baja y el atrás del sistema.
   - Confirmar si en producción existe el índice `event_audit_log(event_id, created_at)` de la 021: lo usa `promoted_at`.
   - `test_registrations_0a.py › db_test_home_opens_next_match` depende de que `futbol_test` no tenga otros partidos abiertos en las próximas 24 h. El 19/10 falla por "Miércoles 21 hs", un partido de otra sesión.
+- **0e, pendientes:**
+  - La hoja "Pedir la baja" es un Dialog de estado (como `RemoveDialog`), no va en `?sheet=`: en `/p/:id`, el atrás de
+    Android con la hoja abierta sale de la pantalla.
+  - En Gestión, el externo no tiene "Hablarle": su contacto va cifrado y la lista no lo expone.
+  - No hay aviso dirigido a quien entra desde la espera por una baja aceptada (va con la iteración 2).
+  - La sesión "Sacar el @import de Google Fonts" (rama `claude/goofy-bohr-fc4a50`, sin mergear) arregla los e2e de
+    iPhone 14 que fallan en todos lados con ese `@import` (verificado el 22/10: sin la línea pasan los 11 de
+    overlays y a11y y los 9 de `match`).
 - **Supabase:** durante el análisis quedaron consultas "Untitled query" guardadas en *PRIVATE*; se pueden borrar.
 - **Consultas que faltan** (sección 9.5 del diseño): H6(b) ráfagas de armado, agrupamiento de `CREATE_EVENT` (decide "Repetir las 3"), % de votos por tramo de demora.

@@ -1326,6 +1326,10 @@ order by 1 desc;
 -- Qué mira y qué esperamos:
 --   - bajas_propias_pct: % de bajas de socios hechas por el propio jugador
 --     (0a). Antes del 17/10 era ~29% y casi todas de admins que juegan. Meta: >50%.
+--     Desde la 0e, una baja pedida y aceptada en Gestión (source='drop_request')
+--     cuenta como propia aunque la ejecute el admin. La meta de >50% de bajas
+--     libres quedó reemplazada: a menos de 48 h la baja la acepta un organizador
+--     (ver BAJAS-0E).
 --   - promociones: PROMOTE_WAITLIST (la espera promueve sola). Antes: 7 en toda
 --     la historia. Meta: >0 por semana cuando hay partidos llenos.
 --   - auto_cierres: AUTO_CLOSE_COURT/EVENT. Con AUTO_CLOSE_ON_FULL apagado: 0.
@@ -1343,7 +1347,8 @@ order by 1 desc;
 with params as (select timestamptz '2026-10-17 00:00-03' as desde),
 bajas as (
   select count(*) as total,
-         count(*) filter (where a.actor_user_id = r.user_id) as propias
+         count(*) filter (where a.actor_user_id = r.user_id
+                             or a.metadata->>'source' = 'drop_request') as propias
   from public.event_audit_log a
   join public.event_registrations r on r.id = a.target_registration_id
   where a.action = 'CANCEL_REGISTRATION' and r.registration_type = 'USER'
@@ -1378,7 +1383,9 @@ qn as (
     on a.event_id = e.id
    and a.actor_user_id in (select user_id from org)
    and a.action not in ('REGISTER_GUEST', 'AUTO_CLOSE_COURT', 'AUTO_CLOSE_EVENT',
-                        'COURT_FULL', 'PROMOTE_WAITLIST')
+                        'COURT_FULL', 'PROMOTE_WAITLIST',
+                        -- 0e: aceptar una baja ya cuenta por su CANCEL_REGISTRATION
+                        'DROP_REQUEST_APPROVED', 'DROP_REQUEST_EXPIRED')
    and not (a.action in ('REGISTER_USER', 'CANCEL_REGISTRATION')
             and a.target_registration_id in (select id from public.event_registrations
                                              where user_id = a.actor_user_id))
@@ -1417,3 +1424,81 @@ select json_build_object(
   'qn_mediana', (select percentile_cont(0.5) within group (order by n) from qn)
 );
 
+
+-- ============================================================
+-- BAJAS-0E · ¿La baja cerca del partido pasa por un organizador? (0e)
+-- ============================================================
+-- Para qué: medir la 0e desde que se prende DROP_APPROVAL_ENABLED (cambiá "desde"
+--   por el día en que se prendió y "horas" si se cambió DROP_APPROVAL_HOURS).
+--   Correrla a las 2 semanas. Necesita la migración 024.
+-- Qué mira y qué esperamos (docs/ux/iteracion-0e-plan.md, "Métrica de éxito"):
+--   - pedidas, aceptadas_gestion, aceptadas_baja_directa (el admin la bajó desde
+--     la lista del partido), rechazadas, retiradas ("Al final voy"), vencidas
+--     (el partido se finalizó sin resolverla) y pendientes.
+--   - mediana_h_resolver: horas entre pedirla y que la resuelvan.
+--   - resueltas_antes_pct: % de las resueltas que se resolvieron antes del
+--     inicio. Meta: >= 90%.
+--   - escapadas: bajas libres de un lugar confirmado (court_id no nulo) a menos de
+--     "horas" del inicio, hechas por el jugador, quien cargó al invitado o el
+--     externo, sin las salidas permitidas (undo_window, pseudo_court,
+--     drop_approval_exempt). Tiene que dar 0: si no, algún camino se saltea la regla.
+--   - partidos: por partido ya jugado, el cupo de canchas reales (sin "Suplentes")
+--     contra los confirmados, y las bajas pedidas. Comparar con el 20/10 (11/15)
+--     y el 22/10 (36/40), antes de la 0e.
+with params as (select timestamptz '2026-10-23 00:00-03' as desde, 48 as horas),
+pedidas as (
+  select d.*, e.starts_at
+  from public.event_drop_requests d
+  join public.events e on e.id = d.event_id
+  where d.created_at >= (select desde from params)
+),
+escapadas as (
+  select a.id
+  from public.event_audit_log a
+  join public.event_registrations r on r.id = a.target_registration_id
+  join public.events e on e.id = a.event_id
+  where a.action in ('CANCEL_REGISTRATION', 'CANCEL_EXTERNAL')
+    and a.created_at >= (select desde from params)
+    and coalesce(a.metadata->>'source', '') in ('self', 'guest_owner', 'self_cancel')
+    and a.created_at >= e.starts_at - make_interval(hours => (select horas from params))
+    and r.court_id is not null
+    and not (a.metadata ? 'undo_window' or a.metadata ? 'pseudo_court'
+             or a.metadata ? 'drop_approval_exempt')
+),
+partidos as (
+  select e.starts_at,
+         to_char(e.starts_at at time zone 'America/Argentina/Buenos_Aires', 'Dy DD/MM HH24:MI') as partido,
+         (select coalesce(sum(c.capacity), 0) from public.event_courts c
+          where c.event_id = e.id and c.name !~* '(espera|suplente|reserva|banco)') as cupo,
+         (select count(*) from public.event_registrations r
+          join public.event_courts c on c.id = r.court_id
+          where r.event_id = e.id and r.status = 'CONFIRMED'
+            and c.name !~* '(espera|suplente|reserva|banco)') as confirmados,
+         (select count(*) from pedidas p where p.event_id = e.id) as bajas_pedidas
+  from public.events e
+  where e.starts_at >= (select desde from params) and e.starts_at < now()
+)
+select json_build_object(
+  'desde', (select desde from params),
+  'pedidas', (select count(*) from pedidas),
+  'aceptadas_gestion', (select count(*) from pedidas where status = 'APPROVED'
+                          and resolution_note is distinct from 'baja directa'),
+  'aceptadas_baja_directa', (select count(*) from pedidas where status = 'APPROVED'
+                               and resolution_note = 'baja directa'),
+  'rechazadas', (select count(*) from pedidas where status = 'DENIED'),
+  'retiradas', (select count(*) from pedidas where status = 'WITHDRAWN'),
+  'vencidas', (select count(*) from pedidas where status = 'EXPIRED'),
+  'pendientes', (select count(*) from pedidas where status = 'PENDING'),
+  'mediana_h_resolver', (select round((percentile_cont(0.5) within group (
+                           order by extract(epoch from resolved_at - created_at) / 3600))::numeric, 1)
+                         from pedidas where status in ('APPROVED', 'DENIED')),
+  'resueltas_antes_pct', (select round(100.0 * count(*) filter (where resolved_at < starts_at)
+                                       / nullif(count(*), 0), 1)
+                          from pedidas where status in ('APPROVED', 'DENIED')),
+  'escapadas', (select count(*) from escapadas),
+  'partidos', (select json_agg(json_build_object('partido', partido, 'cupo', cupo,
+                                                 'confirmados', confirmados,
+                                                 'bajas_pedidas', bajas_pedidas)
+                               order by starts_at)
+               from partidos)
+);
