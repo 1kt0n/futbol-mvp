@@ -1,6 +1,6 @@
 # Estado del rediseño UX
 
-> Última actualización: **22/10/2026**. Este archivo es el punto de partida para retomar: qué está en producción, cómo se verificó, qué medir y qué sigue. El diseño completo está en [`rediseno-ux.md`](rediseno-ux.md); los datos de producción, en su sección 9.
+> Última actualización: **26/10/2026**. Este archivo es el punto de partida para retomar: qué está en producción, cómo se verificó, qué medir y qué sigue. El diseño completo está en [`rediseno-ux.md`](rediseno-ux.md); los datos de producción, en su sección 9.
 
 Prototipo clickeable (privado, se comparte desde su menú *Share*): https://claude.ai/artifact/RwnySzAF5dwFW1i3vFZDky
 
@@ -8,8 +8,8 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 
 - **En producción:** 0a (bajas propias, espera, menús), migración 020, 0c (finalizar solo, prendido a 240 min), barra inferior (1b, adelantada), 0d (Repetir por franja) y 0b (hojas, diálogos, menús y avisos en una sola primitiva, desde el 18/10).
 - **Deployada y apagada:** 1a (pantalla del partido `/p/:id`, "Me anoto" de un toque), en producción desde el 19/10 (`609e836`) detrás de dos flags apagados: la gente todavía no la ve. Ver "1a" abajo.
-- **Hecho en local, sin pushear:** las fichas de jugador con puntaje también en `/p/:id` (también detrás de los flags de la 1a). Ver "1a · fichas en `/p/:id`" abajo.
-- **Hecho en local, sin pushear (22/10):** **0e**, la baja cerca del partido la acepta un organizador (`d74dafb`). Necesita la migración 024 antes del push y después prender `DROP_APPROVAL_ENABLED`. Ver "0e" abajo.
+- **Deployadas detrás de los flags de la 1a (26/10):** las fichas de jugador con puntaje también en `/p/:id`. Ver "1a · fichas en `/p/:id`" abajo.
+- **Deployada y apagada (26/10):** **0e**, la baja cerca del partido la acepta un organizador. La 024 ya está corrida en Supabase y el código, en producción; falta prender `DROP_APPROVAL_ENABLED` en Railway. Ver "0e" abajo. Las fichas de `/p/:id` salieron en el mismo push, detrás de los flags de la 1a.
 - **Lo próximo del plan:** prender los flags de la 1a (primero admins, después todos) → 2 (ciclo semanal) → 3b-1 (Claro y Oscuro a mano). Probar la 0b y la 1a en un iPhone real.
 - **Medición:** el **31/10** correr la consulta `SEGUIMIENTO` de [`consultas-comportamiento.sql`](consultas-comportamiento.sql) y comparar contra las metas de abajo.
 
@@ -88,7 +88,7 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 3. `MATCH_SCREEN_ENABLED=all`.
 4. Una semana después, medir con la consulta `PARTIDO` de `consultas-comportamiento.sql`.
 
-## 0e · La baja cerca del partido la acepta un organizador (hecha en local el 22/10)
+## 0e · La baja cerca del partido la acepta un organizador (deployada el 26/10 con el flag apagado)
 
 **Por qué:** antes de la 0a, el 403 de la baja propia era el control del organizador: el jugador le pedía la baja y
 él le exigía buscar reemplazo. Desde el 17/10 hubo 18 bajas en 5 días, y la espera (vacía en todo octubre) no cubrió
@@ -107,13 +107,21 @@ ninguna. El martes 20/10 terminó 11/15. Plan, decisiones y desvíos: [`iteracio
 - **Al jugador:** ve "Tu baja del jueves fue aceptada" o "Tu baja no fue aceptada: <nota>". Si el partido se
   finaliza sin respuesta, la pedida vence y queda como que fue.
 
-**Commits:** `d74dafb` (código y tests), más los docs.
+**Commits:** `d74dafb` (código y tests), `e2b4a97` (docs), `421d649` (la 024 prende RLS). Pusheados el 26/10
+(`d502bd4..421d649`).
+
+**Verificación del 26/10 (producción):**
+- La 024 se corrió en el SQL Editor de Supabase: `event_drop_requests` existe con RLS prendido (como `events` y
+  `users`), 10 columnas, 4 índices y 0 filas.
+  - Supabase avisó que la tabla quedaba sin RLS. Por eso la 024 ahora lo prende: la app entra como `postgres`
+    (dueño, BYPASSRLS), así que no cambia nada.
+- Railway publicó en ~1 minuto. `/config` trae `dropApprovalEnabled: false` y `dropApprovalHours: 48`.
+- El bundle `index-aqpW3MI2.js` trae la hoja, la pestaña Bajas y el 409, y las pantallas responden 200.
 
 **Para prenderla:**
-1. Correr `migrations/024_drop_requests.sql` en el SQL Editor de Supabase, **antes** del push. Si se pushea antes,
-   la regla queda apagada sola y no se rompe nada.
-2. Push a `main`. Verificar que `/config` traiga `dropApprovalEnabled: false` y `dropApprovalHours: 48`.
-3. En Railway: `DROP_APPROVAL_ENABLED=true` y **Deploy**. Verificar `/config`.
+1. ~~Correr la 024 en Supabase~~ (hecho el 26/10).
+2. ~~Push a `main`~~ (hecho el 26/10).
+3. En Railway: `DROP_APPROVAL_ENABLED=true` y **Deploy**. Verificar en `/config` que `dropApprovalEnabled` sea `true`.
 4. Avisar al grupo (borrador en el plan).
 
 **Medir** 2 semanas después de prenderla, con `BAJAS-0E` de [`consultas-comportamiento.sql`](consultas-comportamiento.sql):
@@ -170,7 +178,7 @@ Correr `SEGUIMIENTO` (al final de [`consultas-comportamiento.sql`](consultas-com
 
 Detalle de cada iteración en [`rediseno-ux.md` §8.2 y §8.4](rediseno-ux.md).
 
-0. **0e · La baja la acepta un organizador**: hecha en local el 22/10 (`d74dafb`), a pedido del organizador antes de seguir con el rediseño. Falta la 024 en Supabase, el push y prender el flag. Ver "0e" arriba.
+0. **0e · La baja la acepta un organizador**: deployada el 26/10 con el flag apagado (a pedido del organizador, antes de seguir con el rediseño). Falta prender `DROP_APPROVAL_ENABLED` en Railway y avisar al grupo. Ver "0e" arriba.
 1. **0b · Hojas y menús**: en producción desde el 18/10. Falta probarla en un iPhone real (sobre todo con el teclado abierto).
 2. **1a · Pantalla del partido `/p/:id`**: deployada el 19/10 (`609e836`) con los flags apagados, junto con lo que quedó de la 0b (`?sheet=`, deslizar, `Menu`). Falta prender los flags (admins → todos) y probarla en un teléfono real. Ver "1a" arriba.
 3. **2 · Ciclo semanal** (1-1,5 semanas): Repetir también desde la pantalla del partido, votar en lote con "No lo vi" y la invitación al ranking, avisos dirigidos (incluido el de promoción desde la espera), y Gestión como lista en vez de 9 pestañas.
@@ -233,5 +241,9 @@ Condicionadas a los datos: **3a** (mover entre canchas), **5** (partido fijo que
   - La sesión "Sacar el @import de Google Fonts" (rama `claude/goofy-bohr-fc4a50`, sin mergear) arregla los e2e de
     iPhone 14 que fallan en todos lados con ese `@import` (verificado el 22/10: sin la línea pasan los 11 de
     overlays y a11y y los 9 de `match`).
+- **RLS en Supabase:** `pin_unlock_requests` y `player_ratings` están sin Row Level Security (visto el 26/10). Las
+  demás tablas principales lo tienen prendido y sin políticas. Si la clave anónima de Supabase llegara a alguien,
+  podría leer esas dos tablas por la API pública. Se arregla con `ALTER TABLE … ENABLE ROW LEVEL SECURITY;`, sin
+  efecto en la app, que entra como `postgres`.
 - **Supabase:** durante el análisis quedaron consultas "Untitled query" guardadas en *PRIVATE*; se pueden borrar.
 - **Consultas que faltan** (sección 9.5 del diseño): H6(b) ráfagas de armado, agrupamiento de `CREATE_EVENT` (decide "Repetir las 3"), % de votos por tramo de demora.

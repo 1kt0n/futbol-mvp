@@ -20,8 +20,8 @@ Datos de producción (consulta del 22/10, solo lectura, bajas desde el 1/10):
 - **En producción no hay freno ni aviso:** `matchScreen` está apagado, así que nadie ve "Liberar y avisar al grupo" de
   la 1a. La gente se baja desde la Home vieja ("No puedo ir") o el Calendario ("Cancelar mi lugar") sin avisar a nadie.
 
-> **Estado (22/10):** implementado y verificado en local, commit `d74dafb`, sin pushear. Falta correr la 024 en
-> Supabase, pushear y prender `DROP_APPROVAL_ENABLED` (ver "Lo que hace el usuario").
+> **Estado (26/10):** en producción con el flag apagado. La 024 se corrió en Supabase (con RLS, `421d649`) y
+> se pushearon `d74dafb..421d649`. Falta prender `DROP_APPROVAL_ENABLED` en Railway y avisar al grupo.
 >
 > **Desvíos del plan:**
 > - **Pseudo-canchas:** la baja de "Suplentes" o "sala de espera" queda libre, siempre que el partido tenga canchas
