@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS public.event_drop_requests (
   resolution_note      text NULL CHECK (char_length(resolution_note) <= 200)
 );
 
+-- Como events, event_registrations y users: RLS prendido y sin políticas. La API pública
+-- de Supabase (anon/authenticated) no la ve; el backend se conecta como postgres (dueño,
+-- BYPASSRLS) y no cambia nada.
+ALTER TABLE public.event_drop_requests ENABLE ROW LEVEL SECURITY;
+
 -- Una sola pendiente por inscripción (después de un rechazo se puede volver a pedir).
 CREATE UNIQUE INDEX IF NOT EXISTS event_drop_requests_one_pending
   ON public.event_drop_requests (registration_id) WHERE status = 'PENDING';
