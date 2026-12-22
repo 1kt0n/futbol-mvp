@@ -153,6 +153,8 @@ A partir de capturas de un iPhone del organizador. Sin migraciones ni flags.
   acceso" sale solo cuando hay cambios. "Visible para todos" pasa a "En el calendario de todos", que es lo que hace.
 - **Gestión › Usuarios y Roles:** los mismos botones que Eventos.
 - **Perfil:** una sola columna sin cajas anidadas, radar con etiquetas legibles y `Switch` compartido.
+- **Participar del ranking** está en la tarjeta "Perfil de juego" y se guarda al tocarlo, con Deshacer (antes, recién con
+  "Guardar cambios", y salir antes perdía el cambio sin aviso). Apagarlo no borra votos.
 - **Ficha:** avatar junto al nombre. Usa el mismo `GameProfile` que el Perfil. "Según los votos: <nivel>" sale solo
   cuando difiere del nivel que eligió el jugador.
 - **Radar relativo:** el atributo más votado llega al borde. Cada voto marca 2 de 6, así que en escala absoluta el
@@ -167,12 +169,11 @@ A partir de capturas de un iPhone del organizador. Sin migraciones ni flags.
 **Verificación (local, Postgres 16):**
 - Backend: los 14 archivos de `tests/` en verde (los 4 tests con DB de `test_audit_actor_nullable` quedaron salteados).
 - Front: vitest 67/67, build OK, guarda de overlays OK, ESLint con los mismos 13 avisos que antes.
-- e2e en Chromium (`mobile-chrome`): match, overlays, drop-requests, a11y, events-flow y tournaments-flow.
+- e2e en Chromium (`mobile-chrome`): `profile.spec.ts` (nuevo), match, overlays, drop-requests, a11y, events-flow y tournaments-flow.
 - axe (WCAG A y AA) sin violaciones en login, inicio, Gestión, Perfil, Calendario, Avisos, Votos y la ficha.
 - **Falta:** verla en un iPhone real. El proyecto WebKit "iPhone 14" no se corrió.
 
 **Quedó afuera (cambia comportamiento o es otra pantalla):**
-- El switch "Participar del ranking" del Perfil se guarda recién con "Guardar cambios"; el de Gestión, al tocarlo.
 - El contador de Gestión desaparece al entrar y ninguna pestaña dice de dónde venía.
 - Los íconos del Calendario siguen siendo emojis. Torneos conserva el diseño anterior y textos sin tilde.
 

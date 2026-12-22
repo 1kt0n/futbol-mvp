@@ -5,6 +5,7 @@ import { cn } from "./design/cn.js";
 import Switch from "./design/ui/Switch.jsx";
 import { BTN_PRIMARY, BTN_SECONDARY } from "./design/ui/buttons.js";
 import { Dialog, toast } from "./design/ui/overlay/index.js";
+import { AVISOS_CHANGED_EVENT } from "./shell/events.js";
 import VotesNotice from "./features/avisos/VotesNotice.jsx";
 import GameProfile from "./features/playerCard/GameProfile.jsx";
 import { PLAYER_LEVEL_LABELS, initials } from "./features/playerCard/playerLabels.js";
@@ -18,9 +19,6 @@ const AVATAR_MAX_MB = Number(import.meta.env.VITE_AVATAR_MAX_MB || 8);
 const AVATAR_MAX_BYTES = Math.max(1, AVATAR_MAX_MB) * 1024 * 1024;
 
 const ROLE_LABELS = { super_admin: "Super admin", admin: "Admin", captain: "Capitán", user: "Jugador" };
-
-const OPT_OUT_TEXT =
-  "No participás del Perfil de Juego. Si lo activás, podés votar y recibir votos de tus compañeros.";
 
 const FIELD =
   "w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-base text-white placeholder:text-white/40 focus:border-emerald-400/60 focus:outline-none focus:ring-2 focus:ring-emerald-400/25";
@@ -99,6 +97,8 @@ export default function Profile() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // El valor elegido mientras se guarda; null = vale el del usuario.
+  const [rankingPending, setRankingPending] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
 
@@ -113,7 +113,6 @@ export default function Profile() {
   const [fullName, setFullName] = useState("");
   const [nickname, setNickname] = useState("");
   const [email, setEmail] = useState("");
-  const [rankingOptIn, setRankingOptIn] = useState(false);
   const [playerLevel, setPlayerLevel] = useState("RECREATIVO");
 
   // Cada pedido por su lado: si uno falla, los otros se muestran igual, y un error no se
@@ -139,7 +138,6 @@ export default function Profile() {
         setFullName(data.user.full_name || "");
         setNickname(data.user.nickname || "");
         setEmail(data.user.email || "");
-        setRankingOptIn(Boolean(data.user.ranking_opt_in));
         setPlayerLevel(data.user.player_level || "RECREATIVO");
 
         await loadGame(data.user.id || getActorId());
@@ -165,12 +163,10 @@ export default function Profile() {
           full_name: fullName,
           nickname,
           email,
-          ranking_opt_in: rankingOptIn,
           player_level: playerLevel,
         },
       });
       setUser(data.user);
-      setRankingOptIn(Boolean(data.user.ranking_opt_in));
       setPlayerLevel(data.user.player_level || "RECREATIVO");
       toast({ kind: "success", title: "Guardado", text: "Perfil actualizado." });
 
@@ -179,6 +175,28 @@ export default function Profile() {
       toast({ kind: "error", title: "Error", text: e.message });
     } finally {
       setSaving(false);
+    }
+  }
+
+  // Se guarda al tocarlo, sin pasar por "Guardar cambios": no toca lo que se esté editando
+  // en el formulario. El aviso trae Deshacer por si fue sin querer.
+  async function saveRanking(on, { undoable = true } = {}) {
+    if (rankingPending !== null) return; // sin `disabled`: le sacaría el foco al switch
+    setRankingPending(on);
+    try {
+      const data = await apiFetch("/me", { method: "PATCH", body: { ranking_opt_in: on } });
+      await loadGame(data.user.id || getActorId());
+      setUser((prev) => ({ ...prev, ranking_opt_in: data.user.ranking_opt_in }));
+      window.dispatchEvent(new Event(AVISOS_CHANGED_EVENT)); // los votos pendientes cuentan como aviso
+      toast({
+        title: on ? "Participás del ranking" : "Saliste del ranking",
+        text: on ? "" : "Los votos que ya recibiste no se borran.",
+        action: undoable ? { label: "Deshacer", onClick: () => saveRanking(!on, { undoable: false }) } : null,
+      });
+    } catch (e) {
+      toast({ kind: "error", title: "No se guardó", text: e.message });
+    } finally {
+      setRankingPending(null);
     }
   }
 
@@ -288,12 +306,12 @@ export default function Profile() {
           </div>
         </section>
 
-        {rankingOptIn && <VotesNotice count={pendingCount} className="mt-5" />}
+        {user?.ranking_opt_in && <VotesNotice count={pendingCount} className="mt-5" />}
 
         {/* Lo que ya está guardado, no lo que se está editando abajo. */}
         <section className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-4">
           <h2 className="mb-3 text-base font-semibold">Perfil de juego</h2>
-          {user?.ranking_opt_in ? (
+          {user?.ranking_opt_in && (
             <GameProfile
               rating={userRating}
               profile={attributesProfile}
@@ -304,9 +322,29 @@ export default function Profile() {
                   : "Todavía no recibiste votos. Aparecen acá cuando tus compañeros te votan después de un partido."
               }
             />
-          ) : (
-            <p className="text-sm text-white/65">{OPT_OUT_TEXT}</p>
           )}
+          <div
+            className={cn(
+              "flex items-center justify-between gap-4",
+              user?.ranking_opt_in && "mt-4 border-t border-white/10 pt-4"
+            )}
+          >
+            <div className="min-w-0">
+              <p id="profile-ranking" className="text-base font-semibold">Participar del ranking</p>
+              <p id="profile-ranking-hint" className="mt-0.5 text-sm text-white/65">
+                {user?.ranking_opt_in
+                  ? "Votás y te votan después de cada partido."
+                  : "No votás ni recibís votos."}
+              </p>
+            </div>
+            <Switch
+              checked={rankingPending ?? Boolean(user?.ranking_opt_in)}
+              onChange={saveRanking}
+              labelledBy="profile-ranking"
+              describedBy="profile-ranking-hint"
+              testId="profile-ranking-switch"
+            />
+          </div>
         </section>
 
         <form onSubmit={handleSave} className="mt-8">
@@ -374,22 +412,6 @@ export default function Profile() {
                 ))}
               </select>
             </Field>
-
-            <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-5">
-              <div className="min-w-0">
-                <p id="profile-ranking" className="text-base font-semibold">Participar del ranking</p>
-                <p id="profile-ranking-hint" className="mt-0.5 text-sm text-white/65">
-                  Si está apagado, no votás ni recibís votos.
-                </p>
-              </div>
-              <Switch
-                checked={rankingOptIn}
-                onChange={setRankingOptIn}
-                labelledBy="profile-ranking"
-                describedBy="profile-ranking-hint"
-                testId="profile-ranking-switch"
-              />
-            </div>
           </div>
 
           <button type="submit" disabled={saving} className={cn(BTN_PRIMARY, "mt-6 w-full")}>
