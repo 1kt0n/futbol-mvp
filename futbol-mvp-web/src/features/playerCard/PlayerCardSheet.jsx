@@ -94,7 +94,7 @@ export function PlayerCardSheet({ open, onClose, history, loading, error, select
       {!loading && !error && cardData?.participates ? (
         <section className="border-t border-white/10 pt-4">
           <h3 className="mb-3 text-sm font-semibold text-white/65">Perfil de juego</h3>
-          <GameProfile rating={cardData.rating} profile={cardData.attribute_profile} />
+          <GameProfile rating={cardData.rating} profile={cardData.attribute_profile} level={level} />
         </section>
       ) : null}
 

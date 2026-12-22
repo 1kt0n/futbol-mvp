@@ -276,7 +276,7 @@ test.describe("Overlays", () => {
     await openAdminTab(page, "usuarios");
     const visibleButton = (p: Page, name: string) => p.getByRole("button", { name, exact: true }).filter({ visible: true }).first();
     for (const c of [
-      { name: "Crear usuario", trigger: (p: Page) => visibleButton(p, "+ Crear Usuario"), cta: (p: Page) => p.getByTestId("create-user-submit-btn") },
+      { name: "Crear usuario", trigger: (p: Page) => visibleButton(p, "Crear usuario"), cta: (p: Page) => p.getByTestId("create-user-submit-btn") },
       { name: "Reset PIN", trigger: (p: Page) => visibleButton(p, "Reset PIN"), cta: (p: Page) => p.getByTestId("reset-pin-submit-btn") },
       { name: "Roles de usuario", trigger: (p: Page) => visibleButton(p, "Roles"), cta: (p: Page) => p.getByTestId("edit-roles-submit-btn") },
     ]) await checkOverlay(page, c);

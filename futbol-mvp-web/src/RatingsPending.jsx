@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { handleAuthFailure } from "./authSession.js";
+import { dateTimeLabel } from "./dates.js";
 import { cn } from "./design/cn.js";
+import { BTN_SECONDARY } from "./design/ui/buttons.js";
 import { toast } from "./design/ui/overlay/index.js";
 
 const API_BASE = (
@@ -64,13 +66,13 @@ function StarRating({ value, onChange, disabled }) {
   const [hover, setHover] = useState(null);
 
   return (
-    <div className="flex items-center gap-0.5">
+    <div className="-ml-1 flex items-center">
       {[1, 2, 3, 4, 5].map((star) => {
         const filled = (hover ?? value ?? 0) >= star;
         const half = !filled && (hover ?? value ?? 0) >= star - 0.5;
 
         return (
-          <div key={star} className="relative cursor-pointer select-none">
+          <div key={star} className="relative grid h-11 w-11 cursor-pointer select-none place-items-center">
             <div
               className="absolute inset-y-0 left-0 z-10 w-1/2"
               onMouseEnter={() => !disabled && setHover(Math.max(1, star - 0.5))}
@@ -85,18 +87,20 @@ function StarRating({ value, onChange, disabled }) {
             />
             <span
               className={cn(
-                "text-xl transition-colors",
-                filled ? "text-amber-400" : half ? "text-amber-400/50" : "text-white/20",
+                "relative text-4xl leading-none transition-colors",
+                filled ? "text-amber-400" : "text-white/50",
                 disabled && "cursor-not-allowed opacity-60"
               )}
             >
-              {filled ? "\u2605" : half ? "\u2BEA" : "\u2606"}
+              {filled ? "\u2605" : "\u2606"}
+              {/* Media estrella: la llena, recortada. Así no depende de que la fuente traiga ese carácter. */}
+              {half && <span className="absolute inset-y-0 left-0 w-1/2 overflow-hidden text-amber-400">{"\u2605"}</span>}
             </span>
           </div>
         );
       })}
       {(hover ?? value) ? (
-        <span className="ml-2 text-sm font-semibold text-amber-300">{(hover ?? value).toFixed(1)}</span>
+        <span className="ml-2 text-lg font-semibold tabular-nums text-amber-300">{(hover ?? value).toFixed(1)}</span>
       ) : null}
     </div>
   );
@@ -151,16 +155,7 @@ function timeRemaining(finalizedAt, votingWindowDays = 7) {
 }
 
 function fmtMatchDate(value) {
-  if (!value) return "Fecha no disponible";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleString("es-AR", {
-    weekday: "short",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return dateTimeLabel(value) || "Fecha no disponible";
 }
 
 export default function RatingsPending() {
@@ -399,13 +394,13 @@ export default function RatingsPending() {
           <div>
             <h1 className="text-2xl font-semibold">Votos pendientes</h1>
             {pendingData && (
-              <p className="mt-1 text-sm text-white/60">
+              <p className="mt-1 text-base text-white/75">
                 {totalPending === 0
                   ? "No tenés votos pendientes."
                   : `Te falta${totalPending !== 1 ? "n" : ""} ${totalPending} voto${totalPending !== 1 ? "s" : ""}.`}
               </p>
             )}
-            <p className="mt-1 text-xs text-white/50">
+            <p className="mt-1 text-sm text-white/60">
               Tus votos ayudan a armar partidos más parejos.
             </p>
           </div>
@@ -413,14 +408,14 @@ export default function RatingsPending() {
             {items.length > 0 && (
               <button
                 onClick={() => setShowListView((v) => !v)}
-                className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+                className={cn(BTN_SECONDARY, "px-3 text-sm")}
               >
                 {showListView ? "Vista por jugador" : "Ver todos en una lista"}
               </button>
             )}
             <button
               onClick={() => navigate("/")}
-              className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
+              className={cn(BTN_SECONDARY, "px-3 text-sm")}
             >
               Volver
             </button>

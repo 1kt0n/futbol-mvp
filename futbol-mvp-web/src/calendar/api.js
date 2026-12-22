@@ -54,16 +54,7 @@ export async function apiFetch(path, { method = "GET", body, headers } = {}) {
   return data;
 }
 
-export function fmtTime(iso) {
-  if (!iso) return "";
-  try {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return "";
-  }
-}
+export { timeLabel as fmtTime } from "../dates.js";
 
 // Un solo cn en toda la app (src/design/cn.js); se re-exporta para los imports existentes.
 export { cn } from "../design/cn.js";

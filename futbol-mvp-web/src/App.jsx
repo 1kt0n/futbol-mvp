@@ -5,9 +5,11 @@ import BrandHero from "./features/auth/BrandHero.jsx";
 import AuthFlowCard, { InstallPwaButton } from "./features/auth/AuthFlowCard.jsx";
 import { can } from "./permissions/can.js";
 import { handleAuthFailure, notifyActorChanged } from "./authSession.js";
+import { dateTimeLabel } from "./dates.js";
 import { cn } from "./design/cn.js";
 import { Dialog, toast } from "./design/ui/overlay/index.js";
 import { usePullToRefresh } from "./design/usePullToRefresh.js";
+import VotesNotice from "./features/avisos/VotesNotice.jsx";
 import { pickNextEvent } from "./features/match/pickNextEvent.js";
 import { InvitedByChip, PlayerCardSheet } from "./features/playerCard/PlayerCardSheet.jsx";
 import { PLAYER_LEVEL_LABELS, initials } from "./features/playerCard/playerLabels.js";
@@ -62,22 +64,6 @@ function isUuid(v) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
     String(v || "").trim()
   );
-}
-
-function fmtStart(startsAt) {
-  try {
-    const d = new Date(startsAt);
-    if (Number.isNaN(d.getTime())) return String(startsAt);
-    return d.toLocaleString([], {
-      weekday: "short",
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return String(startsAt);
-  }
 }
 
 function shortName(name = "") {
@@ -1209,12 +1195,7 @@ export default function App() {
           </Banner>
         ) : null}
 
-        {pendingRatingsCount > 0 && (
-          <Banner kind="warn" title="Votos pendientes">
-            Tenés {pendingRatingsCount} voto{pendingRatingsCount !== 1 ? "s" : ""} pendiente{pendingRatingsCount !== 1 ? "s" : ""}.{" "}
-            <Link to="/ratings/pending-ui" className="underline font-semibold">Votar ahora</Link>
-          </Banner>
-        )}
+        <VotesNotice count={pendingRatingsCount} className="mt-4" />
 
         {openEvents.length > 0 && (
           <div className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-3">
@@ -1263,7 +1244,7 @@ export default function App() {
                 <div className="min-w-0">
                   <div className="truncate text-lg font-semibold text-white" data-testid="event-active-title">{event.title}</div>
                   <div className="mt-1 text-sm text-white/60">{event.location_name}</div>
-                  <div className="mt-1 text-sm text-white/60">Empieza: {fmtStart(event.starts_at)}</div>
+                  <div className="mt-1 text-sm text-white/60">Empieza: {dateTimeLabel(event.starts_at)}</div>
                   {event.description && (
                     <p
                       className="mt-2 whitespace-pre-line text-sm text-white/70"

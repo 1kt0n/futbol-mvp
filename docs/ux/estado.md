@@ -145,19 +145,36 @@ A partir de capturas de un iPhone del organizador. Sin migraciones ni flags.
 **Qué cambia en pantalla:**
 - **Un solo fondo** (`.app-page`, `--app-bg`): había tres, y el del `body` se veía como franjas azules contra la barra
   de estado y la barra inferior. Las páginas públicas conservan el suyo.
-- **Gestión › Eventos:** los eventos son filas (los jugados, de a dos con "Ver N más"); las acciones del evento pasaron a
-  su detalle, y elegir uno baja hasta ahí. Verde solo para la acción principal, rojo solo para lo destructivo. Sin
-  "← Volver": está la barra inferior.
+- **Gestión › Eventos:** los eventos son filas con su fecha, del más cercano al más lejano, y abre en el que se juega o
+  el próximo (antes, en el más lejano). Los jugados van plegados. Las acciones del evento pasaron a su detalle, y elegir
+  uno baja hasta ahí. Verde solo para la acción principal, rojo solo para lo destructivo. Sin "← Volver": está la barra
+  inferior. En cada cancha, "Ver N más" muestra a todos los anotados.
+- **Gestión › Acceso y compartir:** sin caja; "Con enlace + clave" no aparece si las claves están apagadas; "Guardar
+  acceso" sale solo cuando hay cambios. "Visible para todos" pasa a "En el calendario de todos", que es lo que hace.
+- **Gestión › Usuarios y Roles:** los mismos botones que Eventos.
 - **Perfil:** una sola columna sin cajas anidadas, radar con etiquetas legibles y `Switch` compartido.
-- **Ficha:** avatar junto al nombre. Usa el mismo `GameProfile` que el Perfil.
+- **Ficha:** avatar junto al nombre. Usa el mismo `GameProfile` que el Perfil. "Según los votos: <nivel>" sale solo
+  cuando difiere del nivel que eligió el jugador.
+- **Radar relativo:** el atributo más votado llega al borde. Cada voto marca 2 de 6, así que en escala absoluta el
+  promedio era siempre 33% y cualquier jugador parecía flojo. Sirve para ver en qué se destaca cada uno, no para comparar
+  dos jugadores por tamaño.
+- **Votos:** estrellas de 44 px con contraste (antes 21 px). Un solo aviso de votos pendientes (`VotesNotice`) en
+  Partido, Avisos y Perfil.
+- **Fechas** (`src/dates.js`): "mar 22/12, 22:25" en Gestión, Partido, Calendario, Votos y el mensaje de WhatsApp. Antes
+  cambiaban con el idioma del teléfono. Torneos y las páginas públicas todavía no lo usan.
 - **Selects** con flecha propia (la de iOS salía negra). "Feedback" pasa a "votos". Tildes y voseo.
 
 **Verificación (local, Postgres 16):**
 - Backend: los 14 archivos de `tests/` en verde (los 4 tests con DB de `test_audit_actor_nullable` quedaron salteados).
-- Front: vitest 63/63, build OK, guarda de overlays OK, ESLint con los mismos 13 avisos que antes.
+- Front: vitest 67/67, build OK, guarda de overlays OK, ESLint con los mismos 13 avisos que antes.
 - e2e en Chromium (`mobile-chrome`): match, overlays, drop-requests, a11y, events-flow y tournaments-flow.
 - axe (WCAG A y AA) sin violaciones en login, inicio, Gestión, Perfil, Calendario, Avisos, Votos y la ficha.
 - **Falta:** verla en un iPhone real. El proyecto WebKit "iPhone 14" no se corrió.
+
+**Quedó afuera (cambia comportamiento o es otra pantalla):**
+- El switch "Participar del ranking" del Perfil se guarda recién con "Guardar cambios"; el de Gestión, al tocarlo.
+- El contador de Gestión desaparece al entrar y ninguna pestaña dice de dónde venía.
+- Los íconos del Calendario siguen siendo emojis. Torneos conserva el diseño anterior y textos sin tilde.
 
 ## Verificación del 18/10 (producción, 0b)
 

@@ -5,6 +5,7 @@ import { cn } from "./design/cn.js";
 import Switch from "./design/ui/Switch.jsx";
 import { BTN_PRIMARY, BTN_SECONDARY } from "./design/ui/buttons.js";
 import { Dialog, toast } from "./design/ui/overlay/index.js";
+import VotesNotice from "./features/avisos/VotesNotice.jsx";
 import GameProfile from "./features/playerCard/GameProfile.jsx";
 import { PLAYER_LEVEL_LABELS, initials } from "./features/playerCard/playerLabels.js";
 
@@ -287,16 +288,7 @@ export default function Profile() {
           </div>
         </section>
 
-        {rankingOptIn && pendingCount > 0 && (
-          <section className="mt-5 flex items-center justify-between gap-3 rounded-2xl bg-amber-400/10 p-4">
-            <p className="text-sm text-amber-50">
-              {pendingCount === 1 ? "Tenés 1 voto pendiente." : `Tenés ${pendingCount} votos pendientes.`}
-            </p>
-            <button type="button" onClick={() => navigate("/ratings/pending-ui")} className={cn(BTN_SECONDARY, "shrink-0")}>
-              Votar
-            </button>
-          </section>
-        )}
+        {rankingOptIn && <VotesNotice count={pendingCount} className="mt-5" />}
 
         {/* Lo que ya está guardado, no lo que se está editando abajo. */}
         <section className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-4">
@@ -305,6 +297,7 @@ export default function Profile() {
             <GameProfile
               rating={userRating}
               profile={attributesProfile}
+              level={user.player_level}
               emptyText={
                 ratingFailed
                   ? "No pudimos cargar tu puntaje. Probá de nuevo en un rato."

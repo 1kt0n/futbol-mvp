@@ -2,6 +2,7 @@ import { useState, useEffect, useId, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cn, apiFetch, Banner } from './App.jsx'
 import TournamentsAdminTab from './TournamentsAdminTab.jsx'
+import { dateTimeLabel, pad2, parseApiDate, pickCurrentEvent, slotLabel, sortByStart } from './dates.js'
 import Switch from './design/ui/Switch.jsx'
 import AdminAnnouncementForm from './calendar/AdminAnnouncementForm.jsx'
 import AuditoriaTab from './audit/AuditoriaTab.jsx'
@@ -47,16 +48,6 @@ function isoToLocalDateTime(value) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-const WEEKDAYS_SHORT = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
-const pad2 = (n) => String(n).padStart(2, '0')
-
-// El backend manda "2026-10-29 22:00:00+00:00": con la "T" también lo entiende Safari.
-function parseApiDate(value) {
-  if (!value) return null
-  const date = new Date(String(value).replace(' ', 'T'))
-  return Number.isNaN(date.getTime()) ? null : date
-}
-
 // Repetir: misma franja (día y hora) que el evento, la próxima semana que todavía no pasó.
 function nextSlotDate(startsAt, now = new Date()) {
   const next = parseApiDate(startsAt)
@@ -69,17 +60,6 @@ function nextSlotDate(startsAt, now = new Date()) {
 
 function isPastDate(date, now = new Date()) {
   return !!date && date < now
-}
-
-// "jue 29/10"
-function slotLabel(date) {
-  return `${WEEKDAYS_SHORT[date.getDay()]} ${date.getDate()}/${date.getMonth() + 1}`
-}
-
-// "mar 29/12, 19:00"
-function dateTimeLabel(value) {
-  const date = parseApiDate(value)
-  return date ? `${slotLabel(date)}, ${pad2(date.getHours())}:${pad2(date.getMinutes())}` : ''
 }
 
 const EVENT_STATUS = {
@@ -237,11 +217,12 @@ export default function AdminPanel() {
         apiFetch('/admin/events'),
         apiFetch('/admin/events?status=FINALIZED&limit=8').catch(() => ({ events: [] })),
       ])
-      setEventsList(data.events || [])
+      const upcoming = sortByStart(data.events) // la API los manda del más lejano al más cercano
+      setEventsList(upcoming)
       setRecentPlayed(played.events || [])
       const urlEventId = new URLSearchParams(window.location.search).get('event_id') || null
-      // Si no hay evento seleccionado, seleccionar el primero (o el último jugado, para repetirlo)
-      const firstId = data.events?.[0]?.id || played.events?.[0]?.id
+      // Si no hay evento seleccionado, seleccionar el próximo (o el último jugado, para repetirlo)
+      const firstId = pickCurrentEvent(upcoming)?.id || played.events?.[0]?.id
       if (preferEventId) {
         setSelectedEventId(preferEventId)
         await loadEventDetail(preferEventId)
@@ -526,7 +507,7 @@ export default function AdminPanel() {
   async function handleDeleteCourt(eventId, court) {
     setConfirmModal({
       title: 'Eliminar cancha',
-      message: `Se eliminara '${court.name}'. Esta accion no se puede deshacer.`,
+      message: `Se eliminará '${court.name}'. Esta acción no se puede deshacer.`,
       onConfirm: async () => {
         setBusy(true)
         try {
@@ -760,7 +741,7 @@ export default function AdminPanel() {
         </div>
 
         {/* Hojas y confirmaciones (src/design/ui/overlay) */}
-        <FormSheet open={showCreateEvent} onClose={() => setShowCreateEvent(false)} title="Crear Evento" busy={busy}>
+        <FormSheet open={showCreateEvent} onClose={() => setShowCreateEvent(false)} title="Crear evento" busy={busy}>
           <EventForm onSubmit={handleCreateEvent} busy={busy} />
         </FormSheet>
 
@@ -788,7 +769,7 @@ export default function AdminPanel() {
           ) : null}
         </Sheet>
 
-        <FormSheet open={showEditEvent} onClose={() => setShowEditEvent(false)} title="Editar Evento" busy={busy}>
+        <FormSheet open={showEditEvent} onClose={() => setShowEditEvent(false)} title="Editar evento" busy={busy}>
           <EventForm
             key={activeEvent?.event?.id || 'edit-event'}
             onSubmit={(data) => handleUpdateEvent(activeEvent?.event?.id, data)}
@@ -800,7 +781,7 @@ export default function AdminPanel() {
           />
         </FormSheet>
 
-        <FormSheet open={showCreateCourt} onClose={() => setShowCreateCourt(false)} title="Crear Cancha" busy={busy}>
+        <FormSheet open={showCreateCourt} onClose={() => setShowCreateCourt(false)} title="Crear cancha" busy={busy}>
           <CreateCourtForm
             onSubmit={(data) => handleCreateCourt(selectedEventId, data)}
             busy={busy}
@@ -816,7 +797,7 @@ export default function AdminPanel() {
             setShowEditCourt(false)
             setSelectedCourt(null)
           }}
-          title="Editar Cancha"
+          title="Editar cancha"
           busy={busy}
         >
           <CreateCourtForm
@@ -829,7 +810,7 @@ export default function AdminPanel() {
           />
         </FormSheet>
 
-        <FormSheet open={showCreateUser} onClose={() => setShowCreateUser(false)} title="Crear Usuario" busy={busy}>
+        <FormSheet open={showCreateUser} onClose={() => setShowCreateUser(false)} title="Crear usuario" busy={busy}>
           <CreateUserForm onSubmit={handleCreateUser} busy={busy} />
         </FormSheet>
 
@@ -855,7 +836,7 @@ export default function AdminPanel() {
             setShowEditRoles(false)
             setSelectedUser(null)
           }}
-          title="Editar Roles"
+          title="Editar roles"
           busy={busy}
         >
           <EditRolesForm
@@ -898,7 +879,38 @@ function InvitedByChip({ name }) {
   )
 }
 
-const RECENT_VISIBLE = 2
+// Anotados de una cancha: los primeros cinco y, si hay más, un botón para verlos todos.
+function CourtRoster({ players }) {
+  const [showAll, setShowAll] = useState(false)
+  if (players.length === 0) return <p className="mt-3 text-sm text-white/60">Sin anotados.</p>
+  const shown = showAll ? players : players.slice(0, 5)
+  return (
+    <div className="mt-3 space-y-1">
+      {shown.map((p, i) => (
+        <div key={i} className="text-sm text-white/70">
+          {p.name}
+          {p.type === 'GUEST' && <InvitedByChip name={p.created_by_name} />}
+          {p.type === 'EXTERNAL' && (
+            <span className="ml-1">
+              <span className="rounded bg-sky-500/20 px-1 text-[10px] font-semibold text-sky-200">EXTERNO</span>
+              {p.contact && <span className="ml-1 text-white/60">{p.contact}</span>}
+            </span>
+          )}
+        </div>
+      ))}
+      {players.length > 5 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          aria-expanded={showAll}
+          className="focus-ring -ml-2 min-h-[44px] rounded-xl px-2 text-sm font-semibold text-white/80 hover:text-white"
+        >
+          {showAll ? 'Ver menos' : `Ver ${players.length - 5} más`}
+        </button>
+      )}
+    </div>
+  )
+}
 
 function EventosTab({
   eventsList,
@@ -930,12 +942,10 @@ function EventosTab({
   const waitlist = activeEvent?.waitlist || []
   const repeatDate = event ? nextSlotDate(event.starts_at) : null
 
-  // Los jugados se muestran de a pocos: si no, empujan el detalle fuera de la pantalla.
-  const [showAllRecent, setShowAllRecent] = useState(false)
-  const recentRows = recentPlayed.filter(
-    (ev, i) => showAllRecent || i < RECENT_VISIBLE || ev.id === selectedEventId
-  )
-  const hiddenRecent = recentPlayed.length - recentRows.length
+  // Los jugados arrancan plegados: abiertos empujan las acciones del próximo fuera de la
+  // pantalla. El elegido se ve siempre.
+  const [showRecent, setShowRecent] = useState(false)
+  const recentRows = recentPlayed.filter((ev) => showRecent || ev.id === selectedEventId)
 
   // Al elegir un evento, la pantalla baja a su detalle: si no, parece que no pasó nada.
   const detailRef = useRef(null)
@@ -967,15 +977,18 @@ function EventosTab({
               : "border-transparent bg-white/5 text-white/80 hover:bg-white/10 hover:text-white"
           )}
         >
-          <span className="min-w-0 break-words text-base font-semibold leading-snug">{ev.title}</span>
-          <StatusBadge status={ev.status} />
+          <span className="min-w-0">
+            <span className="block break-words text-base font-semibold leading-snug">{ev.title}</span>
+            <span className="mt-0.5 block text-sm text-white/65">{dateTimeLabel(ev.starts_at)}</span>
+          </span>
+          {ev.status !== 'FINALIZED' && <StatusBadge status={ev.status} />}
         </button>
       </li>
     )
   }
 
   return (
-    <div className="space-y-6" data-testid="admin-events-tab">
+    <div className="space-y-5" data-testid="admin-events-tab">
       {/* Lo que no depende del evento elegido */}
       <div className="flex gap-2">
         {perms.canCreateEvent && (
@@ -1008,17 +1021,29 @@ function EventosTab({
       )}
       {recentPlayed.length > 0 && (
         <section data-testid="admin-events-recent-played">
-          <h2 className="mb-2 text-sm font-semibold text-white/65">Jugados hace poco</h2>
-          <ul className="space-y-2">{recentRows.map(renderEventRow)}</ul>
-          {hiddenRecent > 0 && (
+          <h2>
             <button
               type="button"
-              onClick={() => setShowAllRecent(true)}
-              className="focus-ring mt-1 min-h-[44px] rounded-xl px-4 text-sm font-semibold text-white/75 hover:text-white"
+              onClick={() => setShowRecent((v) => !v)}
+              aria-expanded={showRecent}
+              className="focus-ring flex min-h-[44px] w-full items-center justify-between rounded-xl text-sm font-semibold text-white/65 hover:text-white"
             >
-              Ver {hiddenRecent} más
+              Jugados hace poco ({recentPlayed.length})
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={cn("mr-3 h-5 w-5 transition-transform", showRecent && "rotate-180")}
+              >
+                <path d="M7 10l5 5 5-5" />
+              </svg>
             </button>
-          )}
+          </h2>
+          {recentRows.length > 0 && <ul className="mt-1 space-y-2">{recentRows.map(renderEventRow)}</ul>}
         </section>
       )}
 
@@ -1028,7 +1053,7 @@ function EventosTab({
           {eventsList.length === 0 && recentPlayed.length === 0 ? 'No hay eventos creados.' : 'Elegí un evento para ver su detalle.'}
         </Banner>
       ) : (
-        <section ref={detailRef} className="scroll-mt-2 border-t border-white/10 pt-6">
+        <section ref={detailRef} className="scroll-mt-2 border-t border-white/10 pt-5">
           <div className="flex items-start justify-between gap-3">
             <h2 className="min-w-0 break-words text-xl font-semibold leading-snug" data-testid="admin-event-active-title">{event.title}</h2>
             <StatusBadge status={event.status} />
@@ -1103,7 +1128,7 @@ function EventosTab({
                 type="button"
                 onClick={() => onCloseEvent(event.id)}
                 data-testid="admin-event-close-btn"
-                className={cn(BTN_DANGER, "col-span-2")}
+                className={cn(BTN_SECONDARY, "col-span-2")}
               >
                 Cerrar evento
               </button>
@@ -1113,11 +1138,11 @@ function EventosTab({
           {perms.canManageEvent && (
             <div className="mt-4 flex items-center justify-between gap-4 border-t border-white/10 pt-4">
               <div className="min-w-0">
-                <p id="admin-event-visibility-label" className="text-base font-semibold">Visible para todos</p>
+                <p id="admin-event-visibility-label" className="text-base font-semibold">En el calendario de todos</p>
                 <p id="admin-event-visibility-hint" className="mt-0.5 text-sm text-white/65">
                   {event.visibility === 'GLOBAL'
-                    ? 'Aparece en el calendario de todo el grupo.'
-                    : 'Solo lo ven en su calendario los anotados.'}
+                    ? 'Le aparece a todo el grupo.'
+                    : 'Solo les aparece a los anotados.'}
                 </p>
               </div>
               <Switch
@@ -1203,26 +1228,7 @@ function EventosTab({
                     </div>
                   )}
 
-                  {/* Lista de jugadores - simplificada */}
-                  <div className="mt-3 space-y-1">
-                    {court.players.slice(0, 5).map((p, i) => (
-                      <div key={i} className="text-sm text-white/70">
-                        {p.name}
-                        {p.type === 'GUEST' && <InvitedByChip name={p.created_by_name} />}
-                        {p.type === 'EXTERNAL' && (
-                          <span className="ml-1">
-                            <span className="rounded bg-sky-500/20 px-1 text-[10px] font-semibold text-sky-200">EXTERNO</span>
-                            {p.contact && <span className="ml-1 text-white/40">{p.contact}</span>}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                    {court.players.length > 5 && (
-                      <div className="text-sm text-white/60">
-                        y {court.players.length - 5} más
-                      </div>
-                    )}
-                  </div>
+                  <CourtRoster players={court.players} />
                 </div>
               ))}
             </div>
@@ -1264,20 +1270,20 @@ function UsuariosTab({ users, searchQuery, setSearchQuery, busy, onSearch, onCre
           onChange={(e) => setSearchQuery(e.target.value)}
           onKeyPress={(e) => e.key === 'Enter' && onSearch()}
           placeholder="Buscar por nombre o teléfono..."
-          className="flex-1 rounded-xl border border-white/10 bg-black/20 px-4 py-2 text-white placeholder:text-white/30 focus:outline-none focus:ring-2 focus:ring-white/20"
+          className="min-h-[44px] flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-white placeholder:text-white/45 focus:outline-none focus:ring-2 focus:ring-white/20"
         />
         <button
           onClick={onSearch}
           disabled={busy}
-          className="rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2 font-semibold disabled:opacity-50"
+          className={BTN_SECONDARY}
         >
           Buscar
         </button>
         <button
           onClick={onCreate}
-          className="rounded-xl bg-emerald-500 hover:bg-emerald-600 px-4 py-2 font-semibold"
+          className={BTN_PRIMARY}
         >
-          + Crear Usuario
+          Crear usuario
         </button>
       </div>
 
@@ -1312,21 +1318,21 @@ function UsuariosTab({ users, searchQuery, setSearchQuery, busy, onSearch, onCre
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     onClick={() => onResetPin(user)}
-                    className="text-xs px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10"
+                    className={cn(BTN_SECONDARY, "px-3 text-sm")}
                   >
                     Reset PIN
                   </button>
                   <button
-                    onClick={() => onToggleActive(user.id, user.is_active)}
-                    className="text-xs px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10"
-                  >
-                    {user.is_active ? 'Desactivar' : 'Activar'}
-                  </button>
-                  <button
                     onClick={() => onEditRoles(user)}
-                    className="text-xs px-3 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+                    className={cn(BTN_SECONDARY, "px-3 text-sm")}
                   >
                     Roles
+                  </button>
+                  <button
+                    onClick={() => onToggleActive(user.id, user.is_active)}
+                    className={cn(user.is_active ? BTN_DANGER : BTN_SECONDARY, "ml-auto px-3 text-sm")}
+                  >
+                    {user.is_active ? 'Desactivar' : 'Activar'}
                   </button>
                 </div>
               </div>
@@ -1474,7 +1480,7 @@ function AccountRequestsTab({ setToast, setErr }) {
             <div className="font-semibold text-white">{r.full_name || 'Sin nombre'}</div>
             <div className="text-sm text-white/50">{r.phone || 'Sin teléfono'}</div>
             {r.created_at && (
-              <div className="mt-0.5 text-xs text-white/40">{new Date(r.created_at).toLocaleString()}</div>
+              <div className="mt-0.5 text-xs text-white/40">{dateTimeLabel(r.created_at)}</div>
             )}
           </div>
           <div className="flex gap-2">
@@ -1949,7 +1955,7 @@ function NotificationsTab() {
 
   function formatDate(value) {
     if (!value) return '-'
-    return new Date(value).toLocaleString()
+    return dateTimeLabel(value)
   }
 
   async function loadNotifications() {
@@ -1995,7 +2001,7 @@ function NotificationsTab() {
       }))
       await loadNotifications()
     } catch (err) {
-      setLocalErr(err.message || 'No se pudo crear la notificacion.')
+      setLocalErr(err.message || 'No se pudo crear la notificación.')
     } finally {
       setSubmitting(false)
     }
@@ -2011,7 +2017,7 @@ function NotificationsTab() {
       setConfirmTarget(null)
       await loadNotifications()
     } catch (err) {
-      setLocalErr(err.message || 'No se pudo desactivar la notificacion.')
+      setLocalErr(err.message || 'No se pudo desactivar la notificación.')
       // El diálogo sigue abierto (para reintentar): el error también va arriba, a la vista.
       toast({ kind: 'error', title: 'No se pudo desactivar', text: err.message })
     } finally {
@@ -2223,7 +2229,7 @@ function NotificationsTab() {
 
       <Dialog
         open={!!confirmTarget}
-        title="Desactivar notificacion"
+        title="Desactivar notificación"
         tone="danger"
         confirmLabel="Confirmar"
         busy={!!deactivatingId}
@@ -2232,7 +2238,7 @@ function NotificationsTab() {
         confirmTestId="notification-deactivate-confirm-btn"
         cancelTestId="notification-deactivate-cancel-btn"
       >
-        <p>¿Seguro que queres desactivar esta notificacion?</p>
+        <p>¿Seguro que querés desactivar esta notificación?</p>
         <div className="mt-3 rounded-xl border border-white/10 bg-black/20 p-3 text-left">
           <div className="text-sm font-semibold text-white">{confirmTarget?.title}</div>
           <div className="mt-1 whitespace-pre-line text-xs text-white/70">{confirmTarget?.message}</div>
@@ -3140,7 +3146,7 @@ function CalendarAdminTab({ setToast, setErr }) {
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-white">{it.title}</div>
                   <div className="mt-0.5 text-xs text-white/50">
-                    {new Date(it.starts_at).toLocaleString()}
+                    {dateTimeLabel(it.starts_at)}
                     {it.location_name ? ` · ${it.location_name}` : ''}
                   </div>
                   {it.description && (

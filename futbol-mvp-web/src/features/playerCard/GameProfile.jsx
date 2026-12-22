@@ -3,7 +3,7 @@
 //
 // rating: lo que arma score_payload en el backend ({ votes, score, avg, calibrating,
 // min_voters, voters, form, suggested_level }). profile: los 6 ejes del radar; null si no
-// se pudieron cargar.
+// se pudieron cargar. level: el nivel que eligió el jugador.
 
 import { cn } from "../../design/cn.js";
 import AttributeRadar from "../../components/AttributeRadar.jsx";
@@ -22,7 +22,7 @@ function FormTrend({ form }) {
   );
 }
 
-function Score({ rating }) {
+function Score({ rating, level }) {
   const votes = rating.votes ?? 0;
   if (rating.calibrating) {
     return (
@@ -34,7 +34,8 @@ function Score({ rating }) {
       </div>
     );
   }
-  const suggested = PLAYER_LEVEL_LABELS[rating.suggested_level];
+  // Solo cuando los votos dicen otra cosa que el nivel que eligió el jugador.
+  const suggested = rating.suggested_level !== level && PLAYER_LEVEL_LABELS[rating.suggested_level];
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
       <div className="flex items-baseline gap-2">
@@ -45,17 +46,17 @@ function Score({ rating }) {
         <span className="text-sm text-white/65">{votesLabel(votes)}</span>
       </div>
       <FormTrend form={rating.form} />
-      {suggested ? <p className="w-full text-sm text-white/65">Nivel sugerido: {suggested}</p> : null}
+      {suggested ? <p className="w-full text-sm text-white/65">Según los votos: {suggested}</p> : null}
     </div>
   );
 }
 
-export default function GameProfile({ rating, profile, emptyText = "Todavía no recibió votos." }) {
+export default function GameProfile({ rating, profile, level, emptyText = "Todavía no recibió votos." }) {
   if (!(rating?.votes > 0)) return <p className="text-sm text-white/65">{emptyText}</p>;
   const hasAttributes = (profile || []).some((axis) => Number(axis.value) > 0);
   return (
     <div className="space-y-4">
-      <Score rating={rating} />
+      <Score rating={rating} level={level} />
       {hasAttributes ? (
         <AttributeRadar profile={profile} />
       ) : (

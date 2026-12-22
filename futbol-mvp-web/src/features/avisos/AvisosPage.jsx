@@ -4,15 +4,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../../calendar/api.js";
+import { parseApiDate, slotLabel } from "../../dates.js";
 import { cn } from "../../design/cn.js";
 import { AVISOS_CHANGED_EVENT } from "../../shell/events.js";
+import VotesNotice from "./VotesNotice.jsx";
 
 function fmtDate(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const weekday = d.toLocaleDateString("es-AR", { weekday: "short" }).replace(".", "");
-  return `${weekday} ${d.getDate()}/${d.getMonth() + 1}`;
+  const d = parseApiDate(iso);
+  return d ? slotLabel(d) : "";
 }
 
 function ActionLink({ url, children, className }) {
@@ -88,19 +87,7 @@ export default function AvisosPage() {
 
         {!data && !err && <p className="mt-6 text-sm text-white/60">Cargando avisos…</p>}
 
-        {votos && (
-          <section className="mt-5 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Votos pendientes</div>
-            <p className="mt-1 text-base font-semibold text-white">{votos.title}</p>
-            {votos.message && <p className="mt-1 whitespace-pre-line text-sm text-white/70">{votos.message}</p>}
-            <Link
-              to={votos.action_url || "/ratings/pending-ui"}
-              className="focus-ring mt-3 inline-flex min-h-[44px] items-center rounded-xl bg-emerald-500 px-4 text-base font-semibold text-black hover:bg-emerald-400"
-            >
-              Votar ahora
-            </Link>
-          </section>
-        )}
+        {votos && <VotesNotice count={data.pending_ratings_count} to={votos.action_url} className="mt-5" />}
 
         {data && avisos.length === 0 && !votos && (
           <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 px-4 py-8 text-center">
