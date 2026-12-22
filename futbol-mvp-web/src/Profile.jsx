@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import AttributeRadar from "./components/AttributeRadar.jsx";
 import { clearSession, handleAuthFailure } from "./authSession.js";
 import { cn } from "./design/cn.js";
+import Switch from "./design/ui/Switch.jsx";
+import { BTN_PRIMARY, BTN_SECONDARY } from "./design/ui/buttons.js";
 import { Dialog, toast } from "./design/ui/overlay/index.js";
+import GameProfile from "./features/playerCard/GameProfile.jsx";
+import { PLAYER_LEVEL_LABELS, initials } from "./features/playerCard/playerLabels.js";
 
 const API_BASE = (
   import.meta.env.VITE_API_URL ||
@@ -13,25 +16,16 @@ const API_BASE = (
 const AVATAR_MAX_MB = Number(import.meta.env.VITE_AVATAR_MAX_MB || 8);
 const AVATAR_MAX_BYTES = Math.max(1, AVATAR_MAX_MB) * 1024 * 1024;
 
-const PLAYER_LEVEL_OPTIONS = [
-  { value: "INICIAL", label: "Inicial" },
-  { value: "RECREATIVO", label: "Recreativo" },
-  { value: "COMPETITIVO", label: "Competitivo" },
-];
+const ROLE_LABELS = { super_admin: "Super admin", admin: "Admin", captain: "Capitán", user: "Jugador" };
 
-const PLAYER_LEVEL_LABELS = Object.fromEntries(
-  PLAYER_LEVEL_OPTIONS.map((o) => [o.value, o.label])
-);
+const OPT_OUT_TEXT =
+  "No participás del Perfil de Juego. Si lo activás, podés votar y recibir votos de tus compañeros.";
+
+const FIELD =
+  "w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-base text-white placeholder:text-white/40 focus:border-emerald-400/60 focus:outline-none focus:ring-2 focus:ring-emerald-400/25";
 
 function getActorId() {
   return localStorage.getItem("actorUserId") || localStorage.getItem("actor_id") || "";
-}
-
-function initials(name = "") {
-  const parts = String(name).trim().split(/\s+/).filter(Boolean);
-  const a = parts[0]?.[0] || "?";
-  const b = parts.length > 1 ? parts[parts.length - 1][0] : "";
-  return (a + b).toUpperCase();
 }
 
 async function apiFetch(path, { method = "GET", body } = {}) {
@@ -88,25 +82,12 @@ async function apiUpload(path, file) {
   return data;
 }
 
-function RoleBadge({ role }) {
-  const colors = {
-    super_admin: "bg-purple-500/20 text-purple-300 border-purple-500/30",
-    admin: "bg-blue-500/20 text-blue-300 border-blue-500/30",
-    captain: "bg-amber-500/20 text-amber-300 border-amber-500/30",
-  };
-  const color = colors[role.toLowerCase()] || "bg-white/10 text-white/70 border-white/20";
+function Field({ id, label, hint, children }) {
   return (
-    <span className={cn("rounded-full border px-3 py-1 text-xs font-semibold uppercase", color)}>
-      {role}
-    </span>
-  );
-}
-
-function AttributePill({ name, count }) {
-  return (
-    <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs">
-      <span className="font-semibold text-emerald-100">{name}</span>
-      <span className="rounded-full bg-black/20 px-2 py-0.5 font-bold text-emerald-200">{count}</span>
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-white/75">{label}</label>
+      {children}
+      {hint ? <p id={`${id}-hint`} className="mt-1.5 text-sm text-white/60">{hint}</p> : null}
     </div>
   );
 }
@@ -124,16 +105,29 @@ export default function Profile() {
   const [roles, setRoles] = useState([]);
 
   const [userRating, setUserRating] = useState(null);
-  const [attributesTop, setAttributesTop] = useState([]);
+  const [ratingFailed, setRatingFailed] = useState(false);
   const [attributesProfile, setAttributesProfile] = useState([]);
   const [pendingCount, setPendingCount] = useState(0);
-  const [rankingMessage, setRankingMessage] = useState("");
 
   const [fullName, setFullName] = useState("");
   const [nickname, setNickname] = useState("");
   const [email, setEmail] = useState("");
   const [rankingOptIn, setRankingOptIn] = useState(false);
   const [playerLevel, setPlayerLevel] = useState("RECREATIVO");
+
+  // Cada pedido por su lado: si uno falla, los otros se muestran igual, y un error no se
+  // disfraza de "no tenés votos". attributesProfile null = no se pudo cargar.
+  const loadGame = useCallback(async (userId) => {
+    const [rating, attrs, pending] = await Promise.allSettled([
+      apiFetch(`/users/${userId}/rating`),
+      apiFetch(`/users/${userId}/ratings/attributes`),
+      apiFetch("/ratings/pending"),
+    ]);
+    setRatingFailed(rating.status === "rejected");
+    setUserRating(rating.value?.participates ? rating.value : null);
+    setAttributesProfile(attrs.status === "rejected" ? null : attrs.value?.profile || []);
+    setPendingCount(pending.value?.total_pending || 0);
+  }, []);
 
   useEffect(() => {
     async function loadProfile() {
@@ -147,26 +141,7 @@ export default function Profile() {
         setRankingOptIn(Boolean(data.user.ranking_opt_in));
         setPlayerLevel(data.user.player_level || "RECREATIVO");
 
-        try {
-          const userId = data.user.id || getActorId();
-          const [ratingRes, attrsRes, pendingRes] = await Promise.all([
-            apiFetch(`/users/${userId}/rating`),
-            apiFetch(`/users/${userId}/ratings/attributes`),
-            apiFetch("/ratings/pending"),
-          ]);
-
-          setUserRating(ratingRes?.participates ? ratingRes : null);
-          setAttributesTop(attrsRes?.participates ? attrsRes.top || [] : []);
-          setAttributesProfile(attrsRes?.participates ? attrsRes.profile || [] : []);
-          setPendingCount(pendingRes.total_pending || 0);
-          setRankingMessage(
-            ratingRes?.participates
-              ? ""
-              : ratingRes?.message || "No participas del Perfil de Juego. Si lo activas, podras votar y recibir feedback de tus companeros."
-          );
-        } catch {
-          // rating endpoints are optional for profile render
-        }
+        await loadGame(data.user.id || getActorId());
       } catch (e) {
         toast({ kind: "error", title: "Error", text: e.message });
         if (e.message.includes("No autenticado")) {
@@ -177,7 +152,7 @@ export default function Profile() {
       }
     }
     loadProfile();
-  }, [navigate]);
+  }, [navigate, loadGame]);
 
   async function handleSave(e) {
     e.preventDefault();
@@ -198,21 +173,7 @@ export default function Profile() {
       setPlayerLevel(data.user.player_level || "RECREATIVO");
       toast({ kind: "success", title: "Guardado", text: "Perfil actualizado." });
 
-      const userId = data.user.id || getActorId();
-      const [ratingRes, attrsRes, pendingRes] = await Promise.all([
-        apiFetch(`/users/${userId}/rating`),
-        apiFetch(`/users/${userId}/ratings/attributes`),
-        apiFetch("/ratings/pending"),
-      ]);
-      setUserRating(ratingRes?.participates ? ratingRes : null);
-      setAttributesTop(attrsRes?.participates ? attrsRes.top || [] : []);
-      setAttributesProfile(attrsRes?.participates ? attrsRes.profile || [] : []);
-      setPendingCount(pendingRes.total_pending || 0);
-      setRankingMessage(
-        ratingRes?.participates
-          ? ""
-          : ratingRes?.message || "No participas del Perfil de Juego. Si lo activas, podras votar y recibir feedback de tus companeros."
-      );
+      await loadGame(data.user.id || getActorId());
     } catch (e) {
       toast({ kind: "error", title: "Error", text: e.message });
     } finally {
@@ -225,7 +186,7 @@ export default function Profile() {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      toast({ kind: "error", title: "Error", text: "Selecciona una imagen." });
+      toast({ kind: "error", title: "Error", text: "Elegí una imagen." });
       return;
     }
     if (file.size > AVATAR_MAX_BYTES) {
@@ -241,7 +202,7 @@ export default function Profile() {
     try {
       const data = await apiUpload("/me/avatar", file);
       setUser((u) => ({ ...u, avatar_url: data.avatar_url }));
-      toast({ kind: "success", title: "Avatar actualizado" });
+      toast({ kind: "success", title: "Foto actualizada" });
     } catch (e) {
       toast({ kind: "error", title: "Error", text: e.message });
     } finally {
@@ -256,7 +217,7 @@ export default function Profile() {
     try {
       await apiFetch("/me/avatar", { method: "DELETE" });
       setUser((u) => ({ ...u, avatar_url: null }));
-      toast({ kind: "success", title: "Avatar eliminado" });
+      toast({ kind: "success", title: "Foto eliminada" });
     } catch (e) {
       toast({ kind: "error", title: "Error", text: e.message });
     } finally {
@@ -266,302 +227,188 @@ export default function Profile() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-        <div className="text-white/60">Cargando perfil...</div>
+      <div className="app-page flex items-center justify-center">
+        <p className="text-white/65">Cargando perfil…</p>
       </div>
     );
   }
 
+  const shownRoles = roles.filter((r) => String(r).toLowerCase() !== "user");
+
   return (
-    <div className="page-enter min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-4 py-8">
+    <div className="page-enter app-page">
+      <div className="mx-auto max-w-lg px-4 py-6">
+        <h1 className="text-2xl font-semibold">Perfil</h1>
 
-      <div className="mx-auto max-w-lg">
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-2xl font-bold text-white">Mi Perfil</h1>
-        </div>
-
-        <div className="mb-6 rounded-2xl border border-white/10 bg-white/5 p-6">
-          <div className="flex flex-col items-center gap-4 sm:flex-row">
-            <div className="relative">
-              {user?.avatar_url ? (
-                <img
-                  src={user.avatar_url}
-                  alt="Avatar"
-                  className="h-24 w-24 rounded-full object-cover ring-2 ring-white/20"
-                />
-              ) : (
-                <div className="grid h-24 w-24 place-items-center rounded-full bg-white/10 text-2xl font-bold text-white ring-2 ring-white/20">
-                  {initials(user?.full_name)}
-                </div>
-              )}
-              {uploading && (
-                <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/60">
-                  <div className="h-6 w-6 animate-spin rounded-full border-2 border-white/30 border-t-white"></div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleAvatarChange}
-                className="hidden"
-              />
+        {/* Foto, nombre y roles */}
+        <section className="mt-5 flex items-center gap-4">
+          <div className="relative shrink-0">
+            {user?.avatar_url ? (
+              <img src={user.avatar_url} alt="Tu foto" className="h-20 w-20 rounded-full object-cover ring-2 ring-white/15" />
+            ) : (
+              <div aria-hidden="true" className="grid h-20 w-20 place-items-center rounded-full bg-white/10 text-2xl font-semibold">
+                {initials(user?.full_name)}
+              </div>
+            )}
+            {uploading && (
+              <div className="absolute inset-0 grid place-items-center rounded-full bg-black/60">
+                <div className="h-6 w-6 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-lg font-semibold">{user?.nickname || user?.full_name}</p>
+            {shownRoles.length > 0 && (
+              <p className="truncate text-sm text-white/65">
+                {shownRoles.map((r) => ROLE_LABELS[String(r).toLowerCase()] || r).join(" · ")}
+              </p>
+            )}
+            <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
+            <div className="-ml-2 mt-1 flex flex-wrap">
               <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className={cn(
-                  "rounded-xl bg-white px-4 py-2 text-sm font-semibold text-black",
-                  "hover:bg-white/90 disabled:opacity-50"
-                )}
+                className="focus-ring min-h-[44px] rounded-xl px-2 text-sm font-semibold text-emerald-300 hover:text-emerald-200 disabled:opacity-50"
               >
                 {user?.avatar_url ? "Cambiar foto" : "Subir foto"}
               </button>
               {user?.avatar_url && (
                 <button
+                  type="button"
                   onClick={handleDeleteAvatar}
                   disabled={uploading}
-                  className="rounded-xl border border-red-500/30 px-4 py-2 text-sm font-semibold text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+                  className="focus-ring min-h-[44px] rounded-xl px-2 text-sm font-semibold text-rose-300 hover:text-rose-200 disabled:opacity-50"
                 >
                   Eliminar foto
                 </button>
               )}
-              <p className="text-xs text-white/40">JPG, PNG o WebP. Max {AVATAR_MAX_MB}MB.</p>
             </div>
           </div>
-        </div>
+        </section>
 
-        {roles.length > 0 && (
-          <div className="mb-6 rounded-2xl border border-white/10 bg-white/5 p-4">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/50">Roles</div>
-            <div className="flex flex-wrap gap-2">
-              {roles.map((r) => (
-                <RoleBadge key={r} role={r} />
-              ))}
-            </div>
-          </div>
+        {rankingOptIn && pendingCount > 0 && (
+          <section className="mt-5 flex items-center justify-between gap-3 rounded-2xl bg-amber-400/10 p-4">
+            <p className="text-sm text-amber-50">
+              {pendingCount === 1 ? "Tenés 1 voto pendiente." : `Tenés ${pendingCount} votos pendientes.`}
+            </p>
+            <button type="button" onClick={() => navigate("/ratings/pending-ui")} className={cn(BTN_SECONDARY, "shrink-0")}>
+              Votar
+            </button>
+          </section>
         )}
 
-        <form onSubmit={handleSave} className="rounded-2xl border border-white/10 bg-white/5 p-6">
-          <div className="space-y-4">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-white/70">Nombre completo</label>
+        {/* Lo que ya está guardado, no lo que se está editando abajo. */}
+        <section className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-4">
+          <h2 className="mb-3 text-base font-semibold">Perfil de juego</h2>
+          {user?.ranking_opt_in ? (
+            <GameProfile
+              rating={userRating}
+              profile={attributesProfile}
+              emptyText={
+                ratingFailed
+                  ? "No pudimos cargar tu puntaje. Probá de nuevo en un rato."
+                  : "Todavía no recibiste votos. Aparecen acá cuando tus compañeros te votan después de un partido."
+              }
+            />
+          ) : (
+            <p className="text-sm text-white/65">{OPT_OUT_TEXT}</p>
+          )}
+        </section>
+
+        <form onSubmit={handleSave} className="mt-8">
+          <h2 className="mb-4 text-base font-semibold">Tus datos</h2>
+          <div className="space-y-5">
+            <Field id="profile-name" label="Nombre completo">
               <input
+                id="profile-name"
                 type="text"
+                autoComplete="name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 maxLength={120}
                 required
-                className={cn(
-                  "w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white",
-                  "placeholder:text-white/30 focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-white/10"
-                )}
+                className={FIELD}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-white/70">Apodo (opcional)</label>
+            <Field id="profile-nickname" label="Apodo (opcional)">
               <input
+                id="profile-nickname"
                 type="text"
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
                 maxLength={30}
                 placeholder="Ej: Messi"
-                className={cn(
-                  "w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white",
-                  "placeholder:text-white/30 focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-white/10"
-                )}
+                className={FIELD}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-white/70">Email (opcional)</label>
+            <Field id="profile-email" label="Email (opcional)">
               <input
+                id="profile-email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 maxLength={120}
                 placeholder="tu@email.com"
-                className={cn(
-                  "w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white",
-                  "placeholder:text-white/30 focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-white/10"
-                )}
+                className={FIELD}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-white/70">Telefono</label>
+            <Field id="profile-phone" label="Teléfono" hint="El teléfono no se puede cambiar.">
               <input
+                id="profile-phone"
                 type="text"
                 value={user?.phone || ""}
                 readOnly
-                className="w-full cursor-not-allowed rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-white/50"
+                aria-describedby="profile-phone-hint"
+                className="w-full cursor-not-allowed rounded-xl border border-white/5 bg-transparent px-4 py-3 text-base text-white/60 focus:outline-none"
               />
-              <p className="mt-1 text-xs text-white/40">El telefono no se puede modificar.</p>
-            </div>
+            </Field>
 
-            <div className="rounded-xl border border-white/10 bg-black/20 p-4">
-              <label className="mb-1 block text-sm font-medium text-white/70">Nivel autodeclarado</label>
-              <div className="mb-2 text-xs text-white/50">
-                Es tu percepcion personal y no depende del Perfil de Juego.
-              </div>
+            <Field id="profile-level" label="Tu nivel" hint="Lo elegís vos. No depende de los votos.">
               <select
+                id="profile-level"
                 value={playerLevel}
                 onChange={(e) => setPlayerLevel(e.target.value)}
-                className={cn(
-                  "w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white",
-                  "focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-white/10"
-                )}
+                aria-describedby="profile-level-hint"
+                className={FIELD}
               >
-                {PLAYER_LEVEL_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
+                {Object.entries(PLAYER_LEVEL_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
                 ))}
               </select>
-            </div>
+            </Field>
 
-            <div className="rounded-xl border border-white/10 bg-black/20 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-semibold text-white">Participar del ranking</div>
-                  <div className="text-xs text-white/50">
-                    Si esta apagado, no votas ni recibis votos del Perfil de Juego.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRankingOptIn((v) => !v)}
-                  className={cn(
-                    "relative h-7 w-12 rounded-full border transition-colors",
-                    rankingOptIn
-                      ? "border-emerald-400/40 bg-emerald-500/30"
-                      : "border-white/20 bg-white/10"
-                  )}
-                  aria-pressed={rankingOptIn}
-                >
-                  <span
-                    className={cn(
-                      "absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all",
-                      rankingOptIn ? "left-6" : "left-0.5"
-                    )}
-                  />
-                </button>
+            <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-5">
+              <div className="min-w-0">
+                <p id="profile-ranking" className="text-base font-semibold">Participar del ranking</p>
+                <p id="profile-ranking-hint" className="mt-0.5 text-sm text-white/65">
+                  Si está apagado, no votás ni recibís votos.
+                </p>
               </div>
+              <Switch
+                checked={rankingOptIn}
+                onChange={setRankingOptIn}
+                labelledBy="profile-ranking"
+                describedBy="profile-ranking-hint"
+                testId="profile-ranking-switch"
+              />
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={saving}
-            className={cn(
-              "mt-6 w-full rounded-xl bg-white py-3 text-base font-semibold text-black",
-              "hover:bg-white/90 disabled:opacity-50"
-            )}
-          >
-            {saving ? "Guardando..." : "Guardar cambios"}
+          <button type="submit" disabled={saving} className={cn(BTN_PRIMARY, "mt-6 w-full")}>
+            {saving ? "Guardando…" : "Guardar cambios"}
           </button>
         </form>
-
-        {rankingOptIn && pendingCount > 0 && (
-          <div className="mt-6 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="text-sm font-semibold text-amber-50">Feedback pendiente</div>
-                <div className="mt-1 text-xs text-amber-50/70">
-                  Tenes {pendingCount} voto{pendingCount !== 1 ? "s" : ""} para completar.
-                </div>
-              </div>
-              <button
-                onClick={() => navigate('/ratings/pending-ui')}
-                className={cn(
-                  "self-start rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-black",
-                  "hover:bg-amber-400"
-                )}
-              >
-                Dejar feedback
-              </button>
-            </div>
-          </div>
-        )}
-
-        {!rankingOptIn && (
-          <div className="mt-6 rounded-2xl border border-sky-400/20 bg-sky-400/10 p-4 text-sm text-sky-100">
-            {rankingMessage || "No participas del Perfil de Juego. Si lo activas, podras votar y recibir feedback de tus companeros."}
-          </div>
-        )}
-
-        {rankingOptIn && (
-          <div className="mt-6 rounded-2xl border border-white/10 bg-white/5 p-6">
-            <div className="text-sm font-semibold text-white">Perfil de juego</div>
-            <div className="mt-1 text-xs text-white/60">
-              Basado en feedback de tus companeros de partido.
-            </div>
-
-            <div className="mt-5">
-              <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-white/50">
-                Atributos destacados
-              </div>
-              {attributesTop.length > 0 ? (
-                <div className="space-y-3">
-                  <AttributeRadar profile={attributesProfile} size={240} />
-                  <div className="flex flex-wrap gap-2">
-                    {attributesTop.map((item) => (
-                      <AttributePill key={item.attribute} name={item.attribute} count={item.count} />
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-white/10 bg-black/10 px-3 py-3 text-sm text-white/60">
-                  Todavia no hay suficiente feedback para mostrar atributos.
-                </div>
-              )}
-            </div>
-
-            <div className="mt-5 rounded-xl border border-white/10 bg-black/10 p-4">
-              <div className="text-xs font-semibold uppercase tracking-wide text-white/50">
-                Indicador colaborativo
-              </div>
-              {userRating?.participates && !userRating.calibrating && userRating.score != null ? (
-                <div className="mt-2 flex flex-wrap items-center gap-3">
-                  <div className="text-2xl font-semibold text-amber-200">
-                    <span className="mr-1 text-amber-300">{"\u2605"}</span>
-                    {Number(userRating.score).toFixed(1)}
-                  </div>
-                  <div className="text-xs text-white/60">
-                    Basado en {userRating.total_votes} voto{userRating.total_votes !== 1 ? "s" : ""}.
-                  </div>
-                  {userRating.suggested_level ? (
-                    <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-sky-200">
-                      Nivel sugerido: {PLAYER_LEVEL_LABELS[userRating.suggested_level] || userRating.suggested_level}
-                    </span>
-                  ) : null}
-                </div>
-              ) : userRating?.participates && userRating.total_votes > 0 ? (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
-                    En calibraci\u00f3n
-                  </span>
-                  <span className="text-xs text-white/60">
-                    {userRating.total_votes} de {userRating.min_voters ?? 3} votos para mostrar tu indicador.
-                  </span>
-                </div>
-              ) : (
-                <div className="mt-2 text-xs text-white/60">
-                  Aun no hay votos suficientes para mostrar un indicador.
-                </div>
-              )}
-            </div>
-          </div>
-        )}
 
         <button
           type="button"
           onClick={() => setConfirmLogout(true)}
           data-testid="profile-logout-btn"
-          className="mt-6 w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-base font-semibold text-white/80 hover:bg-white/10"
+          className={cn(BTN_SECONDARY, "mt-3 w-full")}
         >
           Cerrar sesión
         </button>

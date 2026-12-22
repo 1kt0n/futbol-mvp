@@ -12,7 +12,7 @@ const API_BASE = (
 
 const ATTRIBUTE_OPTIONS = [
   { value: "EQUIPO", label: "Juego en equipo" },
-  { value: "VISION", label: "Vision" },
+  { value: "VISION", label: "Visión" },
   { value: "INTENSIDAD", label: "Intensidad" },
   { value: "DEFENSA", label: "Defensa" },
   { value: "ATAQUE", label: "Ataque" },
@@ -106,7 +106,7 @@ function AttributeSelector({ selected, onToggle, disabled }) {
   return (
     <div className="mt-3">
       <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/50">
-        Elegi 2 atributos
+        Elegí 2 atributos
       </div>
       <div className="flex flex-wrap gap-2">
         {ATTRIBUTE_OPTIONS.map((opt) => {
@@ -118,7 +118,7 @@ function AttributeSelector({ selected, onToggle, disabled }) {
               onClick={() => onToggle(opt.value)}
               disabled={disabled}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                "focus-ring min-h-[40px] rounded-full border px-4 py-2 text-sm font-semibold transition-colors",
                 active
                   ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-100"
                   : "border-white/15 bg-white/5 text-white/70 hover:bg-white/10",
@@ -296,11 +296,11 @@ export default function RatingsPending() {
     const vote = getDraftVote(entry.court_id, entry.target.user_id);
 
     if (entry.is_locked) {
-      toast({ kind: "error", title: "Ventana cerrada", text: "Esta ventana de feedback ya no acepta cambios." });
+      toast({ kind: "error", title: "Ventana cerrada", text: "Ya cerró el plazo para votar este partido." });
       return;
     }
     if (vote.rating == null) {
-      toast({ kind: "error", title: "Falta puntaje", text: "Elegi una puntuacion para guardar." });
+      toast({ kind: "error", title: "Falta puntaje", text: "Elegí una puntuación para guardar." });
       return;
     }
     if ((vote.attributes || []).length !== 2) {
@@ -355,8 +355,8 @@ export default function RatingsPending() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-        <div className="text-white/60">Cargando feedback pendiente...</div>
+      <div className="app-page flex items-center justify-center">
+        <div className="text-white/60">Cargando votos pendientes…</div>
       </div>
     );
   }
@@ -366,11 +366,11 @@ export default function RatingsPending() {
 
   if (pendingData?.locked && pendingData?.reason === "RANKING_OPT_OUT") {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-4 py-8">
+      <div className="page-enter app-page px-4 py-6">
         <div className="mx-auto max-w-xl rounded-2xl border border-sky-400/20 bg-sky-400/10 p-6 text-sky-100">
           <h1 className="text-xl font-bold">Perfil de Juego desactivado</h1>
           <p className="mt-2 text-sm text-sky-100/80">
-            Para dejar feedback y recibir feedback, activa "Participar del ranking" desde tu perfil.
+            Para votar y recibir votos, activá “Participar del ranking” en tu perfil.
           </p>
           <div className="mt-4 flex gap-2">
             <a
@@ -392,21 +392,21 @@ export default function RatingsPending() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-4 py-8">
+    <div className="page-enter app-page px-4 py-6">
 
       <div className="mx-auto max-w-2xl">
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-white">Feedback pendiente</h1>
+            <h1 className="text-2xl font-semibold">Votos pendientes</h1>
             {pendingData && (
               <p className="mt-1 text-sm text-white/60">
                 {totalPending === 0
-                  ? "No tenes feedback pendiente."
-                  : `${totalPending} feedback${totalPending !== 1 ? "s" : ""} pendiente${totalPending !== 1 ? "s" : ""}`}
+                  ? "No tenés votos pendientes."
+                  : `Te falta${totalPending !== 1 ? "n" : ""} ${totalPending} voto${totalPending !== 1 ? "s" : ""}.`}
               </p>
             )}
             <p className="mt-1 text-xs text-white/50">
-              Tu feedback ayuda a armar partidos mas parejos y divertidos.
+              Tus votos ayudan a armar partidos más parejos.
             </p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -415,7 +415,7 @@ export default function RatingsPending() {
                 onClick={() => setShowListView((v) => !v)}
                 className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
               >
-                {showListView ? "Vista por jugador" : "Ver todo el feedback pendiente"}
+                {showListView ? "Vista por jugador" : "Ver todos en una lista"}
               </button>
             )}
             <button
@@ -429,9 +429,8 @@ export default function RatingsPending() {
 
         {totalPending === 0 ? (
           <div className="rounded-2xl border border-white/10 bg-white/5 p-8 text-center">
-            <div className="text-4xl">OK</div>
-            <div className="mt-3 text-lg font-semibold text-white">Todo al dia</div>
-            <div className="mt-1 text-sm text-white/60">No tenes feedback pendiente.</div>
+            <div className="text-lg font-semibold text-white">Estás al día</div>
+            <div className="mt-1 text-sm text-white/65">No tenés votos pendientes.</div>
           </div>
         ) : showListView ? (
           <div className="space-y-6">
@@ -524,11 +523,11 @@ export default function RatingsPending() {
                               }
                               disabled={saving || draft.rating == null || (draft.attributes || []).length !== 2}
                               className={cn(
-                                "mt-3 w-full rounded-xl bg-white py-2 text-sm font-semibold text-black",
-                                "hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
+                                "mt-3 w-full min-h-[44px] rounded-xl bg-emerald-500 py-2 text-base font-semibold text-black",
+                                "hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
                               )}
                             >
-                              {saving ? "Guardando..." : "Guardar feedback"}
+                              {saving ? "Guardando..." : "Guardar voto"}
                             </button>
                           )}
                         </div>
@@ -614,12 +613,12 @@ export default function RatingsPending() {
                 />
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <button
                   onClick={goToPrev}
                   disabled={saving || pendingTargets.length <= 1}
                   className={cn(
-                    "rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-semibold text-white",
+                    "min-h-[44px] rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base font-semibold text-white",
                     "hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
                   )}
                 >
@@ -629,7 +628,7 @@ export default function RatingsPending() {
                   onClick={goToNext}
                   disabled={saving || pendingTargets.length <= 1}
                   className={cn(
-                    "rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-semibold text-white",
+                    "min-h-[44px] rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base font-semibold text-white",
                     "hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
                   )}
                 >
@@ -644,11 +643,11 @@ export default function RatingsPending() {
                       (getDraftVote(currentCard.court_id, currentCard.target.user_id).attributes || []).length !== 2
                     }
                     className={cn(
-                      "rounded-xl bg-white px-3 py-2 text-sm font-semibold text-black",
-                      "hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
+                      "order-first col-span-2 min-h-[48px] rounded-xl bg-emerald-500 px-3 py-2 text-base font-semibold text-black sm:order-none sm:col-span-1",
+                      "hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
                     )}
                   >
-                    {saving ? "Guardando..." : "Guardar feedback"}
+                    {saving ? "Guardando..." : "Guardar voto"}
                   </button>
                 ) : (
                   <button
@@ -665,13 +664,13 @@ export default function RatingsPending() {
 
         {!showListView && pendingTargets.length > 0 && (
           <div className="mt-3 text-center text-xs text-white/50">
-            Tip: usa "Ver todo el feedback pendiente" para abrir el listado completo.
+            Con “Ver todos en una lista” los votás de corrido.
           </div>
         )}
 
         {!showListView && pendingTargets.length === 0 && totalPending > 0 && (
           <div className="rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-200">
-            Hay feedback pendiente, pero la ventana puede estar cerrada.
+            Hay votos pendientes, pero la ventana puede estar cerrada.
           </div>
         )}
       </div>

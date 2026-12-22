@@ -11,6 +11,8 @@
 // hay un request en curso con useSheetBusy(bool)) y ponen su botón abajo con
 // <SheetFooter> (el botón submit usa form={id}).
 //
+// media: avatar o ícono a la izquierda del título y el subtítulo (la ficha de jugador).
+//
 // history={sheets.history} (de useSheetParam): el atrás de Android pasa por las
 // mismas reglas que Esc. En el celular, el header se desliza para cerrar.
 
@@ -30,6 +32,7 @@ export function Sheet({ open, ...props }) {
 
 function SheetPanel({
   onClose,
+  media,
   title,
   subtitle,
   children,
@@ -153,7 +156,8 @@ function SheetPanel({
       <SheetContext.Provider value={ctx}>
         <div className="ov-header ov-swipe" {...swipe}>
           <div className="ov-grabber" aria-hidden="true" />
-          <div className="flex items-start gap-3">
+          <div className={cn("flex gap-3", media ? "items-center" : "items-start")}>
+            {media}
             <div className="min-w-0 flex-1">
               <h2
                 id={titleId}
@@ -171,7 +175,7 @@ function SheetPanel({
               disabled={locked}
               aria-label="Cerrar"
               data-testid={closeTestId}
-              className="focus-ring -mr-2 -mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-2xl leading-none text-white/60 hover:bg-white/10 hover:text-white disabled:opacity-40"
+              className="focus-ring -mr-2 -mt-1 grid h-11 w-11 shrink-0 place-items-center self-start rounded-full text-2xl leading-none text-white/60 hover:bg-white/10 hover:text-white disabled:opacity-40"
             >
               ×
             </button>

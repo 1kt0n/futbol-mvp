@@ -23,7 +23,7 @@ function ItemBadge({ tone = "default", children }) {
   };
   return (
     <span className={cn(
-      "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+      "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
       tones[tone] || tones.default,
     )}>
       {children}
@@ -39,7 +39,7 @@ function badgesFor(item) {
     const counts = item.counts || {};
     const full = counts.capacity_total > 0 && counts.occupied_total >= counts.capacity_total;
 
-    if (role === "captain") out.push(<ItemBadge key="capt" tone="warn">Capitan</ItemBadge>);
+    if (role === "captain") out.push(<ItemBadge key="capt" tone="warn">Capitán</ItemBadge>);
     if (regStatus === "WAITLIST") out.push(<ItemBadge key="wait" tone="info">En espera</ItemBadge>);
     else if (role === "registered") out.push(<ItemBadge key="reg" tone="success">Anotado</ItemBadge>);
     // 0e: pidió la baja y todavía no la aceptó un organizador (sigue anotado).
@@ -83,7 +83,7 @@ export default function CalendarItem({ item, onClick }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <div className="truncate text-sm font-semibold text-white">{item.title}</div>
-            {time && <div className="shrink-0 text-xs font-mono text-white/60">{time}</div>}
+            {time && <div className="shrink-0 text-sm tabular-nums text-white/75">{time}</div>}
           </div>
           {(item.subtitle || item.location_name) && (
             <div className="mt-0.5 truncate text-xs text-white/60">

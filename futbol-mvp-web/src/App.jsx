@@ -438,7 +438,7 @@ function CourtCard({
                     </span>
                   )}
                   {p.type === "USER" && p.player_level && (
-                    <span className="shrink-0 text-[10px] text-white/35">
+                    <span className="shrink-0 text-[11px] text-white/60">
                       {PLAYER_LEVEL_LABELS[p.player_level] || p.player_level}
                     </span>
                   )}
@@ -1085,7 +1085,7 @@ export default function App() {
   if (!canUse) {
     if (authHydrating) {
       return (
-        <div className="min-h-screen bg-gradient-to-b from-zinc-950 via-zinc-950 to-black px-4 py-8 text-white">
+        <div className="app-page px-4 py-8">
           <div className="mx-auto max-w-6xl">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.05fr_1fr]">
               <div className="app-card h-80 animate-pulse bg-white/[0.06]" />
@@ -1162,7 +1162,7 @@ export default function App() {
 
   return (
     <>
-    <div className="page-enter min-h-screen bg-gradient-to-b from-zinc-950 via-zinc-950 to-black text-white">
+    <div className="page-enter app-page">
       <div className="mx-auto max-w-6xl px-4 py-6">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-3">
@@ -1228,7 +1228,7 @@ export default function App() {
                   className={cn(
                     "rounded-xl px-3 py-2 text-sm font-semibold transition-colors",
                     ev.id === selectedEventId
-                      ? "bg-white text-black"
+                      ? "border border-emerald-400/60 bg-emerald-400/10 text-white"
                       : "border border-white/10 bg-white/5 text-white/80 hover:bg-white/10"
                   )}
                 >
@@ -1286,7 +1286,7 @@ export default function App() {
 
             {event.status === "CLOSED" && (
               <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200" data-testid="event-closed-banner">
-                Este evento esta cerrado para nuevas inscripciones. Contacta al administrador para cambios.
+                Este partido está cerrado para nuevas inscripciones. Si necesitás un cambio, hablá con quien organiza.
               </div>
             )}
 
@@ -1349,7 +1349,7 @@ export default function App() {
                       disabled={busy}
                       onClick={() => joinWaitlist(openCourts[0].court_id)}
                       data-testid="waitlist-join-btn"
-                      className="mt-3 w-full rounded-2xl bg-white px-4 py-3 text-base font-semibold text-black hover:bg-white/90 disabled:opacity-40"
+                      className="mt-3 w-full rounded-2xl bg-emerald-500 px-4 py-3 text-base font-semibold text-black hover:bg-emerald-400 disabled:opacity-40"
                     >
                       Anotarme en espera
                     </button>
@@ -1430,6 +1430,7 @@ export default function App() {
                       value={selectedCourtId}
                       onChange={(e) => setSelectedCourtId(e.target.value)}
                       data-testid="guest-court-select"
+                      aria-label="Cancha"
                       className={cn(
                         "mt-2 w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-base text-white",
                         "focus:outline-none focus:ring-2 focus:ring-white/20"
@@ -1449,8 +1450,8 @@ export default function App() {
                       onClick={registerGuest}
                       data-testid="guest-submit-btn"
                       className={cn(
-                        "w-full rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-black",
-                        "hover:bg-white/90",
+                        "w-full rounded-2xl bg-emerald-500 px-4 py-3 text-base font-semibold text-black",
+                        "hover:bg-emerald-400",
                         "disabled:cursor-not-allowed disabled:opacity-40"
                       )}
                     >

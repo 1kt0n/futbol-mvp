@@ -518,7 +518,7 @@ export default function MatchPage({ eventId }) {
 
   return (
     <div
-      className="page-enter min-h-screen bg-gradient-to-b from-zinc-950 via-zinc-950 to-black text-white"
+      className="page-enter app-page"
       data-testid="match-page"
       {...pullHandlers}
     >

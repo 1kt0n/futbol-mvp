@@ -69,7 +69,7 @@ export default function AvisosPage() {
   const avisos = items.filter((n) => n.kind !== "PENDING_RATINGS");
 
   return (
-    <div className="page-enter min-h-screen bg-gradient-to-b from-zinc-950 via-zinc-950 to-black text-white">
+    <div className="page-enter app-page">
       <div className="mx-auto max-w-lg px-4 py-6">
         <h1 className="text-2xl font-semibold">Avisos</h1>
 

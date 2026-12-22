@@ -1,13 +1,15 @@
-import { useState, useEffect, useId, useCallback } from 'react'
+import { useState, useEffect, useId, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { cn, apiFetch, Banner, StatPill } from './App.jsx'
+import { cn, apiFetch, Banner } from './App.jsx'
 import TournamentsAdminTab from './TournamentsAdminTab.jsx'
+import Switch from './design/ui/Switch.jsx'
 import AdminAnnouncementForm from './calendar/AdminAnnouncementForm.jsx'
 import AuditoriaTab from './audit/AuditoriaTab.jsx'
 import RolesPermisosTab from './admin/RolesPermisosTab.jsx'
 import EventAccessPanel from './features/events/admin/EventAccessPanel.jsx'
 import { buildEventShareMessage, shareUrlFromPath, whatsAppHref } from './features/events/admin/shareMessage.js'
 import { can, canAccessAdmin } from './permissions/can.js'
+import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from './design/ui/buttons.js'
 import { Dialog, Sheet, SheetFooter, toast, useSheetDirty } from './design/ui/overlay/index.js'
 import { approveDropRequest, denyDropRequest, listDropRequests } from './features/drops/api.js'
 import { agoLabel, shortDateTime } from './features/drops/dropRule.js'
@@ -20,11 +22,11 @@ const ADMIN_TABS = [
   { key: 'desbloqueos', label: 'Desbloqueos', perm: 'users.unlock', testid: 'admin-tab-desbloqueos' },
   { key: 'solicitudes', label: 'Solicitudes', perm: 'accounts.review', testid: 'admin-tab-solicitudes' },
   { key: 'bajas', label: 'Bajas', perm: 'registrations.manage', testid: 'admin-tab-bajas' },
-  { key: 'auditoria', label: 'Auditoria', perm: 'audit.view', testid: 'admin-tab-auditoria' },
+  { key: 'auditoria', label: 'Auditoría', perm: 'audit.view', testid: 'admin-tab-auditoria' },
   { key: 'notificaciones', label: 'Notificaciones', perm: 'notifications.view', testid: 'admin-tab-notificaciones' },
   { key: 'torneos', label: 'Torneos', perm: 'tournaments.view', testid: 'admin-tab-torneos' },
   { key: 'calendario', label: 'Calendario', perm: 'calendar.view', testid: 'admin-tab-calendario' },
-  { key: 'roles', label: 'Roles y Permisos', perm: 'roles.manage', testid: 'admin-tab-roles' },
+  { key: 'roles', label: 'Roles y permisos', perm: 'roles.manage', testid: 'admin-tab-roles' },
 ]
 
 function localDateTimeToIso(value) {
@@ -72,6 +74,24 @@ function isPastDate(date, now = new Date()) {
 // "jue 29/10"
 function slotLabel(date) {
   return `${WEEKDAYS_SHORT[date.getDay()]} ${date.getDate()}/${date.getMonth() + 1}`
+}
+
+// "mar 29/12, 19:00"
+function dateTimeLabel(value) {
+  const date = parseApiDate(value)
+  return date ? `${slotLabel(date)}, ${pad2(date.getHours())}:${pad2(date.getMinutes())}` : ''
+}
+
+const EVENT_STATUS = {
+  OPEN: { label: 'Abierto', className: 'bg-emerald-400/15 text-emerald-200' },
+  CLOSED: { label: 'Cerrado', className: 'bg-rose-400/15 text-rose-200' },
+  FINALIZED: { label: 'Finalizado', className: 'bg-white/10 text-white/70' },
+}
+
+function StatusBadge({ status }) {
+  const it = EVENT_STATUS[status]
+  if (!it) return null
+  return <span className={cn('shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold', it.className)}>{it.label}</span>
 }
 
 // Los avisos de éxito del panel van al Toaster global (encima de la barra inferior).
@@ -126,6 +146,11 @@ export default function AdminPanel() {
   const [tab, setTab] = useState('eventos')
   const [err, setErr] = useState('')
   const setToast = notify
+  // La pestaña elegida queda a la vista aunque esté al final de la fila.
+  const activeTabRef = useRef(null)
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [tab])
   // Los errores de una hoja o un diálogo abiertos: el Banner de la pantalla queda
   // debajo (inerte, tapado por el fondo), así que también van en un toast.
   const showOverlayError = (msg) => {
@@ -597,7 +622,7 @@ export default function AdminPanel() {
   // Si no hay permisos aún, mostrar loading
   if (!permissions) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-zinc-950 via-zinc-950 to-black text-white flex items-center justify-center">
+      <div className="app-page flex items-center justify-center">
         <div className="text-white/60">Verificando permisos...</div>
       </div>
     )
@@ -606,41 +631,33 @@ export default function AdminPanel() {
   const visibleTabs = ADMIN_TABS.filter((t) => has(t.perm))
 
   return (
-    <div className="page-enter min-h-screen bg-gradient-to-b from-zinc-950 via-zinc-950 to-black text-white">
+    <div className="page-enter app-page">
       <div className="mx-auto max-w-7xl px-4 py-6">
         {/* Header */}
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold">Panel de Administración</h1>
-            <p className="text-white/60 mt-1">
-              Gestión de eventos, usuarios y auditoría
-            </p>
-          </div>
-          <button
-            onClick={() => navigate('/')}
-            className="self-start rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold hover:bg-white/10"
-          >
-            ← Volver
-          </button>
-        </div>
+        <h1 className="text-2xl font-semibold">Gestión</h1>
 
-        {/* Tabs (data-driven por permisos) */}
-        <div className="mb-6 flex gap-2 overflow-x-auto border-b border-white/10 pb-1">
-          {visibleTabs.map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              data-testid={t.testid}
-              className={cn(
-                "whitespace-nowrap px-4 py-3 rounded-t-lg font-semibold transition-colors",
-                tab === t.key
-                  ? "bg-white/10 border-b-2 border-emerald-400 text-white"
-                  : "text-white/60 hover:bg-white/5 hover:text-white"
-              )}
-            >
-              {t.label}
-            </button>
-          ))}
+        {/* Tabs (data-driven por permisos). De borde a borde: la que queda cortada avisa que hay más. */}
+        <div className="-mx-4 mt-3 overflow-x-auto border-b border-white/10 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex w-max gap-6">
+            {visibleTabs.map((t) => (
+              <button
+                key={t.key}
+                ref={tab === t.key ? activeTabRef : undefined}
+                type="button"
+                onClick={() => setTab(t.key)}
+                aria-current={tab === t.key ? 'true' : undefined}
+                data-testid={t.testid}
+                className={cn(
+                  "min-h-[44px] whitespace-nowrap border-b-2 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:text-emerald-300",
+                  tab === t.key
+                    ? "border-emerald-400 text-white"
+                    : "border-transparent text-white/60 hover:text-white"
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Error banner */}
@@ -881,6 +898,8 @@ function InvitedByChip({ name }) {
   )
 }
 
+const RECENT_VISIBLE = 2
+
 function EventosTab({
   eventsList,
   recentPlayed,
@@ -911,201 +930,205 @@ function EventosTab({
   const waitlist = activeEvent?.waitlist || []
   const repeatDate = event ? nextSlotDate(event.starts_at) : null
 
-  // Helper para determinar el badge de estado
-  function getStatusBadge(status) {
-    if (status === 'OPEN') {
-      return <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-sm font-semibold border border-emerald-500/30">ABIERTO</span>
-    }
-    if (status === 'CLOSED') {
-      return <span className="px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 text-sm font-semibold border border-rose-500/30">CERRADO</span>
-    }
-    if (status === 'FINALIZED') {
-      return <span className="px-3 py-1 rounded-full bg-zinc-500/20 text-zinc-300 text-sm font-semibold border border-zinc-500/30">FINALIZADO</span>
-    }
-    return null
-  }
+  // Los jugados se muestran de a pocos: si no, empujan el detalle fuera de la pantalla.
+  const [showAllRecent, setShowAllRecent] = useState(false)
+  const recentRows = recentPlayed.filter(
+    (ev, i) => showAllRecent || i < RECENT_VISIBLE || ev.id === selectedEventId
+  )
+  const hiddenRecent = recentPlayed.length - recentRows.length
 
-  function renderEventChip(ev) {
+  // Al elegir un evento, la pantalla baja a su detalle: si no, parece que no pasó nada.
+  const detailRef = useRef(null)
+  const scrollToDetail = useRef(false)
+  useEffect(() => {
+    if (!scrollToDetail.current || !event?.id) return
+    scrollToDetail.current = false
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    detailRef.current?.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
+  }, [event?.id])
+
+  function renderEventRow(ev) {
+    const selected = selectedEventId === ev.id
     return (
-      <button
-        key={ev.id}
-        onClick={() => onSelectEvent(ev.id)}
-        data-testid={`admin-event-select-${ev.id}`}
-        className={cn(
-          "px-4 py-2 rounded-xl text-sm font-semibold transition-colors border",
-          selectedEventId === ev.id
-            ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
-            : "bg-white/5 border-white/10 text-white/70 hover:bg-white/10 hover:text-white"
-        )}
-      >
-        {ev.title}
-        <span className={cn(
-          "ml-2 px-2 py-0.5 rounded-full text-xs",
-          ev.status === 'OPEN' ? "bg-emerald-500/20 text-emerald-300" :
-          ev.status === 'CLOSED' ? "bg-rose-500/20 text-rose-300" :
-          "bg-zinc-500/20 text-zinc-300"
-        )}>
-          {ev.status === 'OPEN' ? 'Abierto' : ev.status === 'CLOSED' ? 'Cerrado' : 'Finalizado'}
-        </span>
-      </button>
+      <li key={ev.id}>
+        <button
+          type="button"
+          onClick={() => {
+            if (selected) detailRef.current?.scrollIntoView({ block: 'start' })
+            else scrollToDetail.current = true
+            onSelectEvent(ev.id)
+          }}
+          data-testid={`admin-event-select-${ev.id}`}
+          aria-pressed={selected}
+          className={cn(
+            "focus-ring flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-left transition-colors",
+            selected
+              ? "border-emerald-400/60 bg-emerald-400/10 text-white"
+              : "border-transparent bg-white/5 text-white/80 hover:bg-white/10 hover:text-white"
+          )}
+        >
+          <span className="min-w-0 break-words text-base font-semibold leading-snug">{ev.title}</span>
+          <StatusBadge status={ev.status} />
+        </button>
+      </li>
     )
   }
 
   return (
     <div className="space-y-6" data-testid="admin-events-tab">
-      {/* Botones de acción (cada uno segun permiso) */}
-      <div className="flex gap-2 flex-wrap">
+      {/* Lo que no depende del evento elegido */}
+      <div className="flex gap-2">
         {perms.canCreateEvent && (
           <button
+            type="button"
             onClick={onCreateEvent}
             data-testid="admin-event-create-btn"
-            className="rounded-xl bg-emerald-500 hover:bg-emerald-600 px-4 py-2 font-semibold"
+            className={cn(BTN_PRIMARY, "flex-1 sm:flex-none")}
           >
-            + Crear Evento
+            Crear evento
           </button>
         )}
-        {event && (
-          <>
-            {perms.canRepeatEvent && repeatDate && (
-              <button
-                onClick={onRepeatEvent}
-                data-testid="admin-event-repeat-btn"
-                className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-100 px-4 py-2 font-semibold"
-              >
-                Repetir para el {slotLabel(repeatDate)}
-              </button>
-            )}
-            {perms.canManageEvent && (
-              <button
-                onClick={onEditEvent}
-                data-testid="admin-event-edit-btn"
-                className="rounded-xl border border-sky-400/30 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 px-4 py-2 font-semibold"
-              >
-                ✏️ Editar Evento
-              </button>
-            )}
-            {perms.canManageCourts && (
-              <button
-                onClick={onCreateCourt}
-                data-testid="admin-event-create-court-btn"
-                className="rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 px-4 py-2 font-semibold"
-              >
-                + Crear Cancha
-              </button>
-            )}
-            {perms.canManageEvent && event.status === 'OPEN' && (
-              <button
-                onClick={() => onCloseEvent(event.id)}
-                data-testid="admin-event-close-btn"
-                className="rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 px-4 py-2 font-semibold"
-              >
-                Cerrar Evento
-              </button>
-            )}
-            {perms.canManageEvent && event.status === 'CLOSED' && (
-              <>
-                <button
-                  onClick={() => onReopenEvent(event.id)}
-                  data-testid="admin-event-reopen-btn"
-                  className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-4 py-2 font-semibold"
-                >
-                  Reabrir Evento
-                </button>
-                <button
-                  onClick={() => onFinalizeEvent(event.id)}
-                  data-testid="admin-event-finalize-btn"
-                  className="rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 px-4 py-2 font-semibold"
-                >
-                  Finalizar / Archivar
-                </button>
-              </>
-            )}
-            {perms.canManageEvent && event.status === 'FINALIZED' && (
-              <button
-                onClick={() => onReopenEvent(event.id)}
-                data-testid="admin-event-reactivate-btn"
-                className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-4 py-2 font-semibold"
-              >
-                Reactivar Evento
-              </button>
-            )}
-          </>
-        )}
         <button
+          type="button"
           onClick={onRefresh}
           disabled={busy}
           data-testid="admin-events-refresh-btn"
-          className="rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 px-4 py-2 font-semibold disabled:opacity-50"
+          className={BTN_SECONDARY}
         >
-          {busy ? 'Actualizando...' : 'Actualizar'}
+          {busy ? 'Actualizando…' : 'Actualizar'}
         </button>
       </div>
 
       {/* Selector de eventos */}
-      {(eventsList.length > 0 || recentPlayed.length > 0) && (
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-          <h3 className="text-sm font-semibold text-white/60 mb-3">Eventos ({eventsList.length})</h3>
-          <div className="flex gap-2 flex-wrap">
-            {eventsList.map(renderEventChip)}
-          </div>
-          {recentPlayed.length > 0 && (
-            <div className="mt-4" data-testid="admin-events-recent-played">
-              <h3 className="text-sm font-semibold text-white/60 mb-3">Jugados hace poco</h3>
-              <div className="flex gap-2 flex-wrap">
-                {recentPlayed.map(renderEventChip)}
-              </div>
-            </div>
+      {eventsList.length > 0 && (
+        <section>
+          <h2 className="mb-2 text-sm font-semibold text-white/65">Próximos</h2>
+          <ul className="space-y-2">{eventsList.map(renderEventRow)}</ul>
+        </section>
+      )}
+      {recentPlayed.length > 0 && (
+        <section data-testid="admin-events-recent-played">
+          <h2 className="mb-2 text-sm font-semibold text-white/65">Jugados hace poco</h2>
+          <ul className="space-y-2">{recentRows.map(renderEventRow)}</ul>
+          {hiddenRecent > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAllRecent(true)}
+              className="focus-ring mt-1 min-h-[44px] rounded-xl px-4 text-sm font-semibold text-white/75 hover:text-white"
+            >
+              Ver {hiddenRecent} más
+            </button>
           )}
-        </div>
+        </section>
       )}
 
       {/* Evento seleccionado - detalle */}
       {!event ? (
         <Banner kind="info" title="Sin evento seleccionado">
-          {eventsList.length === 0 && recentPlayed.length === 0 ? 'No hay eventos creados.' : 'Seleccioná un evento para ver su detalle.'}
+          {eventsList.length === 0 && recentPlayed.length === 0 ? 'No hay eventos creados.' : 'Elegí un evento para ver su detalle.'}
         </Banner>
       ) : (
-        <div className="rounded-3xl border border-white/10 bg-white/5 p-6">
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <h2 className="text-2xl font-bold" data-testid="admin-event-active-title">{event.title}</h2>
-              <p className="text-white/60 mt-1">{event.location_name}</p>
-              <p className="text-white/50 text-sm mt-1">
-                Inicia: {new Date(event.starts_at).toLocaleString()}
-              </p>
-              {event.close_at && (
-                <p className="text-white/50 text-sm mt-1">
-                  Cierra inscripciones: {new Date(event.close_at).toLocaleString()}
-                </p>
-              )}
-              {event.description && (
-                <p
-                  className="mt-3 max-w-prose whitespace-pre-line text-sm text-white/70"
-                  data-testid="admin-event-active-description"
-                >
-                  {event.description}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-col items-end gap-2">
-              {getStatusBadge(event.status)}
-              {perms.canManageEvent && (
-                <button
-                  onClick={() => onToggleVisibility?.(event.id, event.visibility === 'GLOBAL' ? 'PRIVATE' : 'GLOBAL')}
-                  data-testid="admin-event-visibility-toggle"
-                  className={cn(
-                    "rounded-full border px-3 py-1 text-xs font-semibold",
-                    event.visibility === 'GLOBAL'
-                      ? "border-sky-400/40 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30"
-                      : "border-white/10 bg-white/5 text-white/60 hover:bg-white/10",
-                  )}
-                  title="Mostrar/ocultar en el calendario de todos"
-                >
-                  {event.visibility === 'GLOBAL' ? '🌐 Visible para todos' : 'Solo anotados'}
-                </button>
-              )}
-            </div>
+        <section ref={detailRef} className="scroll-mt-2 border-t border-white/10 pt-6">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="min-w-0 break-words text-xl font-semibold leading-snug" data-testid="admin-event-active-title">{event.title}</h2>
+            <StatusBadge status={event.status} />
           </div>
+          <p className="mt-1 text-base text-white/75">{dateTimeLabel(event.starts_at)} · {event.location_name}</p>
+          {event.close_at && (
+            <p className="mt-1 text-sm text-white/60">La inscripción cierra el {dateTimeLabel(event.close_at)}</p>
+          )}
+          {event.description && (
+            <p
+              className="mt-3 max-w-prose whitespace-pre-line text-sm text-white/70"
+              data-testid="admin-event-active-description"
+            >
+              {event.description}
+            </p>
+          )}
+
+          {/* Acciones de este evento (cada una segun permiso) */}
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            {perms.canRepeatEvent && repeatDate && (
+              <button
+                type="button"
+                onClick={onRepeatEvent}
+                data-testid="admin-event-repeat-btn"
+                className={cn(BTN_SECONDARY, "col-span-2")}
+              >
+                Repetir para el {slotLabel(repeatDate)}
+              </button>
+            )}
+            {perms.canManageEvent && (
+              <button type="button" onClick={onEditEvent} data-testid="admin-event-edit-btn" className={BTN_SECONDARY}>
+                Editar
+              </button>
+            )}
+            {perms.canManageCourts && (
+              <button type="button" onClick={onCreateCourt} data-testid="admin-event-create-court-btn" className={BTN_SECONDARY}>
+                Crear cancha
+              </button>
+            )}
+            {perms.canManageEvent && event.status === 'CLOSED' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onReopenEvent(event.id)}
+                  data-testid="admin-event-reopen-btn"
+                  className={BTN_SECONDARY}
+                >
+                  Reabrir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onFinalizeEvent(event.id)}
+                  data-testid="admin-event-finalize-btn"
+                  className={BTN_SECONDARY}
+                >
+                  Finalizar
+                </button>
+              </>
+            )}
+            {perms.canManageEvent && event.status === 'FINALIZED' && (
+              <button
+                type="button"
+                onClick={() => onReopenEvent(event.id)}
+                data-testid="admin-event-reactivate-btn"
+                className={cn(BTN_SECONDARY, "col-span-2")}
+              >
+                Reactivar evento
+              </button>
+            )}
+            {perms.canManageEvent && event.status === 'OPEN' && (
+              <button
+                type="button"
+                onClick={() => onCloseEvent(event.id)}
+                data-testid="admin-event-close-btn"
+                className={cn(BTN_DANGER, "col-span-2")}
+              >
+                Cerrar evento
+              </button>
+            )}
+          </div>
+
+          {perms.canManageEvent && (
+            <div className="mt-4 flex items-center justify-between gap-4 border-t border-white/10 pt-4">
+              <div className="min-w-0">
+                <p id="admin-event-visibility-label" className="text-base font-semibold">Visible para todos</p>
+                <p id="admin-event-visibility-hint" className="mt-0.5 text-sm text-white/65">
+                  {event.visibility === 'GLOBAL'
+                    ? 'Aparece en el calendario de todo el grupo.'
+                    : 'Solo lo ven en su calendario los anotados.'}
+                </p>
+              </div>
+              <Switch
+                checked={event.visibility === 'GLOBAL'}
+                onChange={(on) => onToggleVisibility?.(event.id, on ? 'GLOBAL' : 'PRIVATE')}
+                labelledBy="admin-event-visibility-label"
+                describedBy="admin-event-visibility-hint"
+                testId="admin-event-visibility-toggle"
+              />
+            </div>
+          )}
 
           {perms.canManageEvent && (
             <EventAccessPanel
@@ -1118,66 +1141,62 @@ function EventosTab({
           )}
 
           {/* Canchas */}
-          <div className="mt-6 space-y-4">
-            <h3 className="text-lg font-semibold">Canchas ({courts.length})</h3>
-            <div className="grid gap-4 md:grid-cols-2">
+          <div className="mt-6">
+            <h3 className="mb-3 text-lg font-semibold">Canchas ({courts.length})</h3>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {courts.map(court => (
-                <div key={court.court_id} className="rounded-2xl border border-white/10 bg-black/20 p-4" data-testid={`admin-court-card-${court.court_id}`}>
-                  <div className="flex items-center justify-between mb-3">
-                    <h4 className="font-semibold flex items-center gap-2">
-                      {court.name}
-                      {!court.is_open && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs border border-amber-500/30">
-                          CERRADA
-                        </span>
+                <div key={court.court_id} className="rounded-2xl border border-white/10 bg-white/5 p-4" data-testid={`admin-court-card-${court.court_id}`}>
+                  <div className="flex items-center gap-2">
+                    <h4 className="min-w-0 flex-1 truncate text-base font-semibold">{court.name}</h4>
+                    {!court.is_open && (
+                      <span className="shrink-0 rounded-full bg-rose-400/15 px-2.5 py-1 text-xs font-semibold text-rose-200">Cerrada</span>
+                    )}
+                    <span
+                      className={cn(
+                        "shrink-0 text-base font-semibold tabular-nums",
+                        court.occupied >= court.capacity ? "text-amber-300" : "text-white/80"
                       )}
-                      {court.is_open && court.occupied >= court.capacity && (
-                        <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-xs border border-rose-500/30">
-                          LLENA
-                        </span>
-                      )}
-                    </h4>
-                    <StatPill
-                      label="Ocupación"
-                      value={`${court.occupied}/${court.capacity}`}
-                      tone={court.occupied >= court.capacity ? 'warn' : 'good'}
-                    />
-                  </div>
-                  <div className="text-sm text-white/60">
-                    {court.players.length} jugadores confirmados
+                    >
+                      {court.occupied}/{court.capacity}
+                      <span className="sr-only"> anotados</span>
+                    </span>
                   </div>
 
                   {/* Botones de gestión de cancha */}
                   {perms.canManageCourts && event.status !== 'FINALIZED' && (
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {court.is_open ? (
-                        <button
-                          onClick={() => onCloseCourt(event.id, court.court_id)}
-                          data-testid={`admin-court-close-${court.court_id}`}
-                          className="text-xs rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 px-3 py-1.5"
-                        >
-                          Cerrar Cancha
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => onOpenCourt(event.id, court.court_id)}
-                          data-testid={`admin-court-open-${court.court_id}`}
-                          className="text-xs rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-3 py-1.5"
-                        >
-                          Abrir Cancha
-                        </button>
-                      )}
                       <button
+                        type="button"
                         onClick={() => onEditCourt(court)}
                         data-testid={`admin-court-edit-${court.court_id}`}
-                        className="text-xs rounded-lg border border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 px-3 py-1.5"
+                        className={cn(BTN_SECONDARY, "px-3 text-sm")}
                       >
                         Editar
                       </button>
+                      {court.is_open ? (
+                        <button
+                          type="button"
+                          onClick={() => onCloseCourt(event.id, court.court_id)}
+                          data-testid={`admin-court-close-${court.court_id}`}
+                          className={cn(BTN_SECONDARY, "px-3 text-sm")}
+                        >
+                          Cerrar
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCourt(event.id, court.court_id)}
+                          data-testid={`admin-court-open-${court.court_id}`}
+                          className={cn(BTN_SECONDARY, "px-3 text-sm")}
+                        >
+                          Abrir
+                        </button>
+                      )}
                       <button
+                        type="button"
                         onClick={() => onDeleteCourt(event.id, court)}
                         data-testid={`admin-court-delete-${court.court_id}`}
-                        className="text-xs rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 px-3 py-1.5"
+                        className={cn(BTN_DANGER, "ml-auto px-3 text-sm")}
                       >
                         Eliminar
                       </button>
@@ -1185,12 +1204,11 @@ function EventosTab({
                   )}
 
                   {/* Lista de jugadores - simplificada */}
-                  <div className="mt-3 space-y-1 max-h-40 overflow-y-auto">
+                  <div className="mt-3 space-y-1">
                     {court.players.slice(0, 5).map((p, i) => (
-                      <div key={i} className="text-xs text-white/50">
+                      <div key={i} className="text-sm text-white/70">
                         {p.name}
                         {p.type === 'GUEST' && <InvitedByChip name={p.created_by_name} />}
-                        {p.type === 'USER' && ' (USER)'}
                         {p.type === 'EXTERNAL' && (
                           <span className="ml-1">
                             <span className="rounded bg-sky-500/20 px-1 text-[10px] font-semibold text-sky-200">EXTERNO</span>
@@ -1200,8 +1218,8 @@ function EventosTab({
                       </div>
                     ))}
                     {court.players.length > 5 && (
-                      <div className="text-xs text-white/40">
-                        ... y {court.players.length - 5} más
+                      <div className="text-sm text-white/60">
+                        y {court.players.length - 5} más
                       </div>
                     )}
                   </div>
@@ -1213,25 +1231,23 @@ function EventosTab({
           {/* Waitlist */}
           {waitlist.length > 0 && (
             <div className="mt-6" data-testid="admin-waitlist-section">
-              <h3 className="text-lg font-semibold mb-3">Lista de Espera ({waitlist.length})</h3>
+              <h3 className="text-lg font-semibold mb-3">Lista de espera ({waitlist.length})</h3>
               <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4">
                 {waitlist.slice(0, 10).map((w, i) => (
                   <div key={i} className="text-sm text-white/70">
                     {w.name}
-                    {w.type === 'GUEST'
-                      ? <InvitedByChip name={w.created_by_name} />
-                      : ' (USER)'}
+                    {w.type === 'GUEST' && <InvitedByChip name={w.created_by_name} />}
                   </div>
                 ))}
                 {waitlist.length > 10 && (
                   <div className="text-sm text-white/50 mt-2">
-                    ... y {waitlist.length - 10} más
+                    y {waitlist.length - 10} más
                   </div>
                 )}
               </div>
             </div>
           )}
-        </div>
+        </section>
       )}
     </div>
   )
