@@ -272,13 +272,29 @@ class SaveRatingsRequest(BaseModel):
 
 
 class RatingMini(BaseModel):
+    """
+    Puntaje de la ficha: el promedio crudo más lo que arma score_payload
+    (app/utils/scoring.py). FastAPI descarta en silencio lo que no esté declarado
+    acá: un campo nuevo de score_payload también va en este modelo.
+    """
     avg: float
     votes: int
+    voters: int = 0
+    score: float | None = None
+    calibrating: bool = False
+    min_voters: int | None = None
+    suggested_level: Literal["INICIAL", "RECREATIVO", "COMPETITIVO"] | None = None
+    form: Literal["up", "down", "flat"] | None = None
 
 
 class AttributeCount(BaseModel):
     code: str
     count: int
+
+
+class AttributeAxis(AttributeCount):
+    """Un eje del radar: value = fracción de votos que marcaron el atributo (0 a 1)."""
+    value: float
 
 
 class PlayerCardViewer(BaseModel):
@@ -298,6 +314,7 @@ class PlayerCardItem(BaseModel):
     reason: Literal["VIEWER_OPT_OUT", "TARGET_OPT_OUT", "GUEST"] | None = None
     rating: RatingMini | None = None
     top_attributes: list[AttributeCount] | None = None
+    attribute_profile: list[AttributeAxis] | None = None
 
 
 class PlayerCardsResponse(BaseModel):

@@ -43,6 +43,14 @@
   --toast-bottom: calc(var(--tabbar-h) + var(--actionbar-h, 0px) + env(safe-area-inset-bottom) + 0.5rem);
 }
 
+/* Fondo de una pantalla. Es el del body: así no se ve un corte contra la barra de
+   estado ni contra la barra inferior. */
+.app-page {
+  min-height: 100vh;
+  background: var(--app-bg);
+  color: #fff;
+}
+
 .focus-ring {
   outline: none;
 }

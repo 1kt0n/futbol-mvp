@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { cn, apiFetch } from '../App.jsx'
+import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from '../design/ui/buttons.js'
 import { Dialog } from '../design/ui/overlay/index.js'
 
 // UI de gestion de roles y permisos (RBAC). Solo accesible con permiso 'roles.manage'
@@ -198,9 +199,9 @@ export default function RolesPermisosTab({ setToast, setErr }) {
         <h3 className="text-lg font-semibold">Roles ({roles.length})</h3>
         <button
           onClick={startCreate}
-          className="rounded-xl bg-emerald-500 hover:bg-emerald-600 px-4 py-2 font-semibold"
+          className={BTN_PRIMARY}
         >
-          + Crear rol
+          Crear rol
         </button>
       </div>
 
@@ -222,7 +223,7 @@ export default function RolesPermisosTab({ setToast, setErr }) {
                 <p className="mt-2 text-xs text-white/40">
                   {role.is_wildcard
                     ? 'Acceso total (todos los permisos)'
-                    : `${role.permissions.length} permiso(s)`}
+                    : `${role.permissions.length} permiso${role.permissions.length === 1 ? '' : 's'}`}
                 </p>
               </div>
               <div className="flex shrink-0 gap-2">
@@ -230,7 +231,7 @@ export default function RolesPermisosTab({ setToast, setErr }) {
                   <>
                     <button
                       onClick={() => startEdit(role)}
-                      className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs text-blue-300 hover:bg-blue-500/20"
+                      className={cn(BTN_SECONDARY, "px-3 text-sm")}
                     >
                       Editar
                     </button>
@@ -238,7 +239,7 @@ export default function RolesPermisosTab({ setToast, setErr }) {
                       onClick={() => setRemoving(role)}
                       disabled={busy}
                       data-testid="role-delete-btn"
-                      className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                      className={cn(BTN_DANGER, "px-3 text-sm")}
                     >
                       Eliminar
                     </button>

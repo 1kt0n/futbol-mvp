@@ -10,7 +10,7 @@ function formatLongDate(iso) {
   if (!iso) return "";
   try {
     const d = new Date(iso);
-    return d.toLocaleDateString([], {
+    return d.toLocaleDateString("es-AR", {
       weekday: "long",
       day: "2-digit",
       month: "long",

@@ -1,6 +1,6 @@
 # Estado del rediseño UX
 
-> Última actualización: **26/10/2026**. Este archivo es el punto de partida para retomar: qué está en producción, cómo se verificó, qué medir y qué sigue. El diseño completo está en [`rediseno-ux.md`](rediseno-ux.md); los datos de producción, en su sección 9.
+> Última actualización: **22/12/2026**. Este archivo es el punto de partida para retomar: qué está en producción, cómo se verificó, qué medir y qué sigue. El diseño completo está en [`rediseno-ux.md`](rediseno-ux.md); los datos de producción, en su sección 9.
 
 Prototipo clickeable (privado, se comparte desde su menú *Share*): https://claude.ai/artifact/RwnySzAF5dwFW1i3vFZDky
 
@@ -10,6 +10,7 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 - **Deployada y apagada:** 1a (pantalla del partido `/p/:id`, "Me anoto" de un toque), en producción desde el 19/10 (`609e836`) detrás de dos flags apagados: la gente todavía no la ve. Ver "1a" abajo.
 - **Deployadas detrás de los flags de la 1a (26/10):** las fichas de jugador con puntaje también en `/p/:id`. Ver "1a · fichas en `/p/:id`" abajo.
 - **Deployada y apagada (26/10):** **0e**, la baja cerca del partido la acepta un organizador. La 024 ya está corrida en Supabase y el código, en producción; falta prender `DROP_APPROVAL_ENABLED` en Railway. Ver "0e" abajo. Las fichas de `/p/:id` salieron en el mismo push, detrás de los flags de la 1a.
+- **En la rama `claude/confident-feynman-8bzh2m`, sin deployar (22/12):** revisión visual de Gestión, Perfil, fichas, Calendario y Votos, y dos arreglos que dejaban el Perfil de juego vacío. Ver "Revisión visual" abajo.
 - **Lo próximo del plan:** prender los flags de la 1a (primero admins, después todos) → 2 (ciclo semanal) → 3b-1 (Claro y Oscuro a mano). Probar la 0b y la 1a en un iPhone real.
 - **Medición:** el **31/10** correr la consulta `SEGUIMIENTO` de [`consultas-comportamiento.sql`](consultas-comportamiento.sql) y comparar contra las metas de abajo.
 
@@ -128,6 +129,53 @@ ninguna. El martes 20/10 terminó 11/15. Plan, decisiones y desvíos: [`iteracio
 - `escapadas` = 0;
 - `resueltas_antes_pct` ≥ 90%;
 - menos huecos por partido que el 20/10 (11/15) y el 22/10 (36/40).
+
+## Revisión visual (22/12, sin deployar)
+
+A partir de capturas de un iPhone del organizador. Sin migraciones ni flags.
+
+**Dos bugs del Perfil de juego** (también en `main`):
+- `GET /events/{id}/player-cards` calculaba el puntaje completo y el radar, pero `PlayerCardsResponse` no declaraba
+  esos campos y FastAPI los descartaba: todas las fichas decían "Todavía no hay atributos suficientes".
+- `GET /users/{id}/ratings/attributes` daba 500 siempre (faltaba importar `attribute_profile`) y se llevaba puesto el
+  puntaje del Perfil propio.
+- Al deployar, la ficha pasa del promedio crudo al `score` (bayesiano, con más peso a lo reciente): el número puede
+  cambiar un poco. Aparecen también "En calibración", la tendencia y el nivel sugerido.
+
+**Qué cambia en pantalla:**
+- **Un solo fondo** (`.app-page`, `--app-bg`): había tres, y el del `body` se veía como franjas azules contra la barra
+  de estado y la barra inferior. Las páginas públicas conservan el suyo.
+- **Gestión › Eventos:** los eventos son filas con su fecha, del más cercano al más lejano, y abre en el que se juega o
+  el próximo (antes, en el más lejano). Los jugados van plegados. Las acciones del evento pasaron a su detalle, y elegir
+  uno baja hasta ahí. Verde solo para la acción principal, rojo solo para lo destructivo. Sin "← Volver": está la barra
+  inferior. En cada cancha, "Ver N más" muestra a todos los anotados.
+- **Gestión › Acceso y compartir:** sin caja; "Con enlace + clave" no aparece si las claves están apagadas; "Guardar
+  acceso" sale solo cuando hay cambios. "Visible para todos" pasa a "En el calendario de todos", que es lo que hace.
+- **Gestión › Usuarios y Roles:** los mismos botones que Eventos.
+- **Perfil:** una sola columna sin cajas anidadas, radar con etiquetas legibles y `Switch` compartido.
+- **Participar del ranking** está en la tarjeta "Perfil de juego" y se guarda al tocarlo, con Deshacer (antes, recién con
+  "Guardar cambios", y salir antes perdía el cambio sin aviso). Apagarlo no borra votos.
+- **Ficha:** avatar junto al nombre. Usa el mismo `GameProfile` que el Perfil. "Según los votos: <nivel>" sale solo
+  cuando difiere del nivel que eligió el jugador.
+- **Radar relativo:** el atributo más votado llega al borde. Cada voto marca 2 de 6, así que en escala absoluta el
+  promedio era siempre 33% y cualquier jugador parecía flojo. Sirve para ver en qué se destaca cada uno, no para comparar
+  dos jugadores por tamaño.
+- **Votos:** estrellas de 44 px con contraste (antes 21 px). Un solo aviso de votos pendientes (`VotesNotice`) en
+  Partido, Avisos y Perfil.
+- **Fechas** (`src/dates.js`): "mar 22/12, 22:25" en Gestión, Partido, Calendario, Votos y el mensaje de WhatsApp. Antes
+  cambiaban con el idioma del teléfono. Torneos y las páginas públicas todavía no lo usan.
+- **Selects** con flecha propia (la de iOS salía negra). "Feedback" pasa a "votos". Tildes y voseo.
+
+**Verificación (local, Postgres 16):**
+- Backend: los 14 archivos de `tests/` en verde (los 4 tests con DB de `test_audit_actor_nullable` quedaron salteados).
+- Front: vitest 67/67, build OK, guarda de overlays OK, ESLint con los mismos 13 avisos que antes.
+- e2e en Chromium (`mobile-chrome`): `profile.spec.ts` (nuevo), match, overlays, drop-requests, a11y, events-flow y tournaments-flow.
+- axe (WCAG A y AA) sin violaciones en login, inicio, Gestión, Perfil, Calendario, Avisos, Votos y la ficha.
+- **Falta:** verla en un iPhone real. El proyecto WebKit "iPhone 14" no se corrió.
+
+**Quedó afuera (cambia comportamiento o es otra pantalla):**
+- El contador de Gestión desaparece al entrar y ninguna pestaña dice de dónde venía.
+- Los íconos del Calendario siguen siendo emojis. Torneos conserva el diseño anterior y textos sin tilde.
 
 ## Verificación del 18/10 (producción, 0b)
 

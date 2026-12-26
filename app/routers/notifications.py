@@ -88,11 +88,11 @@ def get_notifications(
         items.insert(0, {
             "id": "pending-ratings",
             "kind": "PENDING_RATINGS",
-            "title": "Tenes votos pendientes",
+            "title": "Tenés votos pendientes",
             "message": (
-                f"Tenes {pending_ratings_count} voto pendiente."
+                f"Tenés {pending_ratings_count} voto pendiente."
                 if pending_ratings_count == 1
-                else f"Tenes {pending_ratings_count} votos pendientes."
+                else f"Tenés {pending_ratings_count} votos pendientes."
             ),
             "action_url": "/ratings/pending-ui",
             "dismissible": False,

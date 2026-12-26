@@ -1,77 +1,75 @@
 // Radar de atributos (M5) — SVG puro, sin dependencias.
 // profile: [{ code, value }] con value de 0 a 1 (fraccion de votos que marcaron el atributo).
+// La forma es relativa: el atributo más votado llega al borde. Cada voto marca 2 de los 6, así
+// que en escala absoluta el promedio es siempre 33% y cualquier jugador parecía flojo. Los
+// porcentajes reales van en el aria-label.
+// Sin datos no dibuja nada: quien lo usa explica por qué (ver GameProfile).
 
-const RADAR_LABELS = {
-  EQUIPO: "Equipo",
-  VISION: "Visión",
-  INTENSIDAD: "Intensidad",
-  DEFENSA: "Defensa",
-  ATAQUE: "Ataque",
-  FAIRPLAY: "Fair Play",
-};
-const ORDER = ["EQUIPO", "VISION", "INTENSIDAD", "DEFENSA", "ATAQUE", "FAIRPLAY"];
+import { ATTRIBUTE_CODES, ATTRIBUTE_LABELS } from "../features/playerCard/playerLabels.js";
 
-function pointAt(cx, cy, r, i, value) {
+// Más ancho que alto: los nombres de los costados van hacia afuera del hexágono.
+const W = 320;
+const H = 236;
+const R = 88;
+const CX = W / 2;
+const CY = H / 2;
+
+function pointAt(r, i) {
   const ang = -Math.PI / 2 + i * (Math.PI / 3); // 6 ejes, arranca arriba
-  return [cx + r * value * Math.cos(ang), cy + r * value * Math.sin(ang)];
+  return [CX + r * Math.cos(ang), CY + r * Math.sin(ang)];
 }
 
-export default function AttributeRadar({ profile, size = 220 }) {
-  const cx = size / 2;
-  const cy = size / 2;
-  const r = size / 2 - 38; // margen para labels
+function anchorAt(x) {
+  if (Math.abs(x - CX) < 1) return "middle";
+  return x > CX ? "start" : "end";
+}
 
+const hexagon = (level) => ATTRIBUTE_CODES.map((_, i) => pointAt(R * level, i).join(",")).join(" ");
+
+export default function AttributeRadar({ profile }) {
   const byCode = Object.fromEntries((profile || []).map((p) => [p.code, Number(p.value) || 0]));
-  const hasData = ORDER.some((c) => (byCode[c] || 0) > 0);
+  const values = ATTRIBUTE_CODES.map((code) => Math.min(1, Math.max(0, byCode[code] || 0)));
+  const top = Math.max(...values);
+  if (!(top > 0)) return null;
 
-  const rings = [0.5, 1].map((level) =>
-    ORDER.map((_, i) => pointAt(cx, cy, r, i, level).join(",")).join(" ")
-  );
-
-  const valuePts = ORDER.map((code, i) => pointAt(cx, cy, r, i, byCode[code] || 0).join(",")).join(" ");
+  const points = values.map((v, i) => pointAt((R * v) / top, i));
+  const summary = ATTRIBUTE_CODES.map((c, i) => `${ATTRIBUTE_LABELS[c]} ${Math.round(values[i] * 100)}%`).join(", ");
 
   return (
-    <div className="flex flex-col items-center">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Perfil de atributos">
-        {/* Rings */}
-        {rings.map((pts, idx) => (
-          <polygon key={idx} points={pts} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-        ))}
-        {/* Ejes */}
-        {ORDER.map((_, i) => {
-          const [x, y] = pointAt(cx, cy, r, i, 1);
-          return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="rgba(255,255,255,0.10)" strokeWidth="1" />;
-        })}
-        {/* Poligono de valores */}
-        {hasData && (
-          <polygon
-            points={valuePts}
-            fill="rgba(16,185,129,0.25)"
-            stroke="rgb(16,185,129)"
-            strokeWidth="2"
-          />
-        )}
-        {/* Labels */}
-        {ORDER.map((code, i) => {
-          const [x, y] = pointAt(cx, cy, r + 18, i, 1);
-          return (
-            <text
-              key={code}
-              x={x}
-              y={y}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              fontSize="10"
-              fill="rgba(255,255,255,0.7)"
-            >
-              {RADAR_LABELS[code] || code}
-            </text>
-          );
-        })}
-      </svg>
-      {!hasData && (
-        <div className="-mt-2 text-xs text-white/50">Todavía no hay atributos suficientes.</div>
-      )}
-    </div>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Atributos: ${summary}`} className="mx-auto block w-full max-w-[340px]">
+      {[1 / 3, 2 / 3, 1].map((level) => (
+        <polygon key={level} points={hexagon(level)} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="1" />
+      ))}
+      {ATTRIBUTE_CODES.map((code, i) => {
+        const [x, y] = pointAt(R, i);
+        return <line key={code} x1={CX} y1={CY} x2={x} y2={y} stroke="rgba(255,255,255,0.16)" strokeWidth="1" />;
+      })}
+      <polygon
+        points={points.map((p) => p.join(",")).join(" ")}
+        fill="rgba(16,185,129,0.25)"
+        stroke="rgb(16,185,129)"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      {points.map(([x, y], i) => (
+        <circle key={ATTRIBUTE_CODES[i]} cx={x} cy={y} r="3" fill="rgb(52,211,153)" />
+      ))}
+      {ATTRIBUTE_CODES.map((code, i) => {
+        const [x, y] = pointAt(R + (i % 3 === 0 ? 16 : 9), i);
+        return (
+          <text
+            key={code}
+            x={x}
+            y={y}
+            textAnchor={anchorAt(x)}
+            dominantBaseline="middle"
+            fontSize="12"
+            fill="rgba(255,255,255,0.75)"
+          >
+            {ATTRIBUTE_LABELS[code]}
+          </text>
+        );
+      })}
+    </svg>
   );
 }

@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.schemas import SaveRatingsRequest
 from app.settings import engine
 from app.utils.auto_finalize import auto_finalize_if_due
-from app.utils.scoring import score_payload, RECENCY_DECAY_PER_DAY, ALL_ATTRIBUTES
+from app.utils.scoring import attribute_profile, score_payload, RECENCY_DECAY_PER_DAY
 
 router = APIRouter()
 

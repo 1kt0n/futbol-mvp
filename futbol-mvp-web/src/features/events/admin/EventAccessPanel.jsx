@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { apiFetch, cn } from '../../../App.jsx'
+import { BTN_PRIMARY } from '../../../design/ui/buttons.js'
 import { buildEventShareMessage, shareUrlFromPath, whatsAppHref } from './shareMessage.js'
 
 const MODES = [
-  { key: 'MEMBERS_ONLY', label: 'Solo miembros', hint: 'Solo la comunidad lo ve y se anota.' },
+  { key: 'MEMBERS_ONLY', label: 'Solo miembros', hint: 'Sin link público. Se anota quien tiene cuenta.' },
   { key: 'LINK_ACCESS', label: 'Con enlace', hint: 'Cualquiera con el link puede verlo.' },
   { key: 'LINK_PASSWORD', label: 'Con enlace + clave', hint: 'El link pide una contraseña.' },
 ]
@@ -49,6 +50,8 @@ export default function EventAccessPanel({ event, access, onChanged, setToast, s
   if (!cfg || !cfg.eventAccessEnabled) return null
 
   const passwordsEnabled = !!cfg.eventPasswordsEnabled
+  // Con las claves apagadas en el servidor, esa opción solo aparece si el evento ya la usa.
+  const modes = MODES.filter((m) => m.key !== 'LINK_PASSWORD' || passwordsEnabled || access?.access_mode === m.key)
   const dirty =
     mode !== access?.access_mode ||
     roster !== (access?.public_roster_visibility || 'NONE') ||
@@ -109,11 +112,11 @@ export default function EventAccessPanel({ event, access, onChanged, setToast, s
   const waHref = whatsAppHref(buildEventShareMessage(event, shareUrl))
 
   return (
-    <div className="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4" data-testid="event-access-panel">
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-white/60">Acceso y compartir</h3>
+    <div className="mt-4 border-t border-white/10 pt-4" data-testid="event-access-panel">
+      <h3 className="text-lg font-semibold">Acceso y compartir</h3>
 
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
-        {MODES.map((m) => {
+      <div className="mt-3 grid gap-2 sm:grid-cols-3" role="group" aria-label="Quién puede entrar">
+        {modes.map((m) => {
           const disabled = m.key === 'LINK_PASSWORD' && !passwordsEnabled
           const isActive = mode === m.key
           return (
@@ -122,6 +125,7 @@ export default function EventAccessPanel({ event, access, onChanged, setToast, s
               type="button"
               disabled={disabled}
               onClick={() => setMode(m.key)}
+              aria-pressed={isActive}
               data-testid={`access-mode-${m.key}`}
               title={disabled ? 'Habilitá las contraseñas de evento para usar este modo' : m.hint}
               className={cn(
@@ -133,7 +137,7 @@ export default function EventAccessPanel({ event, access, onChanged, setToast, s
               )}
             >
               <div className="font-semibold">{m.label}</div>
-              <div className="mt-0.5 text-xs text-white/50">{m.hint}</div>
+              <div className="mt-0.5 text-sm text-white/65">{m.hint}</div>
             </button>
           )
         })}
@@ -196,15 +200,17 @@ export default function EventAccessPanel({ event, access, onChanged, setToast, s
       )}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={save}
-          disabled={busy || !dirty}
-          data-testid="access-save-btn"
-          className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400 disabled:opacity-40"
-        >
-          {busy ? 'Guardando…' : 'Guardar acceso'}
-        </button>
+        {(dirty || busy) && (
+          <button
+            type="button"
+            onClick={save}
+            disabled={busy || !dirty}
+            data-testid="access-save-btn"
+            className={BTN_PRIMARY}
+          >
+            {busy ? 'Guardando…' : 'Guardar acceso'}
+          </button>
+        )}
         {mode !== 'MEMBERS_ONLY' && mode !== access?.access_mode && (
           <span className="self-center text-xs text-white/40">Guardá para generar el link.</span>
         )}

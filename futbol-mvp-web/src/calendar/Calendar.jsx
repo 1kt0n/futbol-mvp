@@ -82,17 +82,17 @@ export default function Calendar() {
   }, [openItem, data, shownItem]);
 
   return (
-    <div className="page-enter min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-4 py-6">
+    <div className="page-enter app-page px-4 py-6">
       <div className="mx-auto max-w-lg">
         {/* Header */}
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-white">Mi Calendario</h1>
+          <h1 className="text-2xl font-semibold">Calendario</h1>
         </div>
 
         {/* Tabs */}
         <div className="mb-5 inline-flex rounded-xl border border-white/10 bg-white/5 p-1">
           {[
-            { key: "upcoming", label: "Proximos" },
+            { key: "upcoming", label: "Próximos" },
             { key: "past", label: "Pasados" },
           ].map((t) => (
             <button
@@ -103,7 +103,7 @@ export default function Calendar() {
                 setTab(t.key);
               }}
               className={cn(
-                "rounded-lg px-4 py-1.5 text-sm font-semibold transition",
+                "focus-ring min-h-[36px] rounded-lg px-4 py-1.5 text-sm font-semibold transition",
                 tab === t.key
                   ? "bg-white text-black"
                   : "text-white/70 hover:text-white",
@@ -132,7 +132,7 @@ export default function Calendar() {
           <div className="space-y-5 pb-24">
             {groupedByDay.map(([day, items]) => (
               <section key={day}>
-                <div className="mb-2 text-[11px] font-bold uppercase tracking-widest text-white/40">
+                <div className="mb-2 text-sm font-semibold text-white/65">
                   {day}
                 </div>
                 <div className="space-y-2">
@@ -181,20 +181,18 @@ function EmptyState({ tab }) {
   if (tab === "past") {
     return (
       <div className="rounded-2xl border border-white/10 bg-white/5 p-8 text-center">
-        <div className="mb-2 text-3xl">📭</div>
-        <div className="text-sm font-semibold text-white">Sin historial reciente</div>
-        <div className="mt-1 text-xs text-white/50">
-          Aca van a aparecer los partidos y eventos pasados.
+        <div className="text-base font-semibold text-white">Sin historial reciente</div>
+        <div className="mt-1 text-sm text-white/65">
+          Acá van a aparecer los partidos y eventos pasados.
         </div>
       </div>
     );
   }
   return (
     <div className="rounded-2xl border border-white/10 bg-white/5 p-8 text-center">
-      <div className="mb-2 text-3xl">📅</div>
-      <div className="text-sm font-semibold text-white">No tenes nada agendado</div>
-      <div className="mt-1 text-xs text-white/50">
-        Cuando te anotes a un evento o a un torneo, lo vas a ver aca.
+      <div className="text-base font-semibold text-white">No tenés nada agendado</div>
+      <div className="mt-1 text-sm text-white/65">
+        Cuando te anotes a un evento o a un torneo, lo vas a ver acá.
       </div>
     </div>
   );
