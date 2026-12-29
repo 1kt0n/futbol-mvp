@@ -11,7 +11,7 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 - **Deployadas detrás de los flags de la 1a (26/10):** las fichas de jugador con puntaje también en `/p/:id`. Ver "1a · fichas en `/p/:id`" abajo.
 - **En producción y prendida:** **0e**, la baja cerca del partido la acepta un organizador. Verificado en `/config` el 26/12: `dropApprovalEnabled: true`, 48 h. Ver "0e" abajo.
 - **En producción desde el 26/12 (PR #1, `ded1203`):** revisión visual de Gestión, Perfil, fichas, Calendario y Votos, y dos arreglos que dejaban el Perfil de juego vacío. Ver "Revisión visual" abajo.
-- **En la rama `claude/confident-feynman-8bzh2m`, sin deployar (29/12):** la pantalla Partido rehecha. Ver "Partido (vista clásica)" abajo.
+- **Sale a producción con el PR #2 (29/12):** la pantalla Partido rehecha. Ver "Partido (vista clásica)" abajo.
 - **Lo próximo del plan:** prender los flags de la 1a (primero admins, después todos) → 2 (ciclo semanal) → 3b-1 (Claro y Oscuro a mano). Probar la 0b y la 1a en un iPhone real.
 - **Medición:** el **31/10** correr la consulta `SEGUIMIENTO` de [`consultas-comportamiento.sql`](consultas-comportamiento.sql) y comparar contra las metas de abajo.
 
@@ -131,7 +131,7 @@ ninguna. El martes 20/10 terminó 11/15. Plan, decisiones y desvíos: [`iteracio
 - `resueltas_antes_pct` ≥ 90%;
 - menos huecos por partido que el 20/10 (11/15) y el 22/10 (36/40).
 
-## Partido (vista clásica), 29/12, sin deployar
+## Partido (vista clásica), 29/12, PR #2
 
 A partir de dos capturas de un iPhone del organizador. Solo frontend, sin migraciones ni flags. Es la pantalla que ve
 todo el mundo mientras `MATCH_SCREEN_ENABLED` siga en `off`.
