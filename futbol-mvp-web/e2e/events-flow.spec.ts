@@ -219,11 +219,12 @@ async function moveFirstPlayer(page: Page, fromCourt: string, toCourt: string) {
   await expect(row).toBeVisible({ timeout: 20_000 });
 
   const regId = await registrationIdFromRow(row);
-  const moveSelect = row.locator(`[data-testid="player-move-select-${regId}"]`);
-  await expect(moveSelect).toBeVisible({ timeout: 30_000 });
-  await expect(moveSelect).toBeEnabled({ timeout: 30_000 });
-  await moveSelect.selectOption({ label: toCourt });
-  await expect(page.getByText("Movido")).toBeVisible({ timeout: 20_000 });
+  // Tocar al jugador abre su menú; el destino muestra cuántos hay y si está llena.
+  await row.click();
+  await page.getByRole("menuitem", { name: `Mover a ${toCourt}` }).click();
+  await expect(page.getByTestId("toast").filter({ hasText: `pasó a ${toCourt}` })).toBeVisible({ timeout: 20_000 });
+  const targetCard = await appCourtCard(page, toCourt);
+  await expect(targetCard.getByTestId(`player-row-${regId}`)).toBeVisible({ timeout: 20_000 });
 }
 
 async function cancelFirstPlayer(page: Page, courtName: string) {
@@ -231,11 +232,15 @@ async function cancelFirstPlayer(page: Page, courtName: string) {
   const card = await appCourtCard(page, courtName);
   const row = card.locator('[data-testid^="player-row-"]').first();
   await expect(row).toBeVisible({ timeout: 30_000 });
-  const cancelBtn = row.locator('[data-testid^="player-cancel-"]').first();
-  await expect(cancelBtn).toBeVisible({ timeout: 30_000 });
-  await expect(cancelBtn).toBeEnabled({ timeout: 30_000 });
-  await cancelBtn.scrollIntoViewIfNeeded();
-  await cancelBtn.dispatchEvent("click");
+  // El propio lugar se libera con "No puedo ir"; el de otro, desde su menú.
+  const ownCancel = card.locator('[data-testid^="player-cancel-"]');
+  const regId = await registrationIdFromRow(row);
+  if ((await ownCancel.count()) && (await ownCancel.getAttribute("data-testid")) === `player-cancel-${regId}`) {
+    await ownCancel.click();
+  } else {
+    await row.click();
+    await page.getByTestId(`player-cancel-${regId}`).click();
+  }
   await page.getByTestId("confirm-sheet-confirm").click();
   await expect(page.getByText("Listo").first()).toBeVisible({ timeout: 20_000 });
 }

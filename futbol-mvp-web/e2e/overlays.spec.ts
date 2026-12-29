@@ -385,11 +385,23 @@ test.describe("Overlays", () => {
       trigger: (p) => p.getByTestId(`player-cancel-${seed.registrationId}`),
       cta: (p) => p.getByTestId("confirm-sheet-confirm"),
     });
+    // Quien organiza abre el menú del jugador, y la ficha sale de ahí.
+    const player = page.getByTestId(`player-row-${seed.registrationId}`);
     await checkOverlay(page, {
-      name: "Tarjeta del jugador",
-      trigger: (p) => p.getByTestId(`court-card-${seed.courtId}`).locator('button[title="Admin E2E"]').first(),
-      cta: (p) => p.getByRole("button", { name: "Cerrar", exact: true }),
+      name: "Menú del jugador",
+      trigger: () => player,
+      cta: (p) => p.getByRole("menuitem").last(),
     });
+    await player.click();
+    await page.getByTestId("menu-player-card").click();
+    const close = page.getByRole("button", { name: "Cerrar", exact: true });
+    await expect(close).toBeVisible();
+    await waitForAnimations(page);
+    await expectInViewport(page, close, "Ficha del jugador");
+    await expectNoSeriousA11y(page, "Ficha del jugador");
+    await page.keyboard.press("Escape");
+    await expect(page.locator('#overlay-root [aria-modal="true"]')).toHaveCount(0);
+    await expect(player, "Ficha del jugador: el foco no volvió").toBeFocused();
 
     await page.goto(`/?event_id=${seed.openEventId}&vista=clasica`, { waitUntil: "domcontentloaded" });
     await checkOverlay(page, {

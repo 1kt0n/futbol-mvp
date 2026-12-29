@@ -112,7 +112,7 @@ function AnnouncementFields({ editing, onClose, onSaved }) {
       <div className="space-y-3">
         <div>
           <label htmlFor={`${id}-title`} className={LABEL}>
-            Titulo
+            Título
           </label>
           <input
             id={`${id}-title`}
