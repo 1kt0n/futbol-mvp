@@ -1,6 +1,6 @@
 # Estado del rediseño UX
 
-> Última actualización: **22/12/2026**. Este archivo es el punto de partida para retomar: qué está en producción, cómo se verificó, qué medir y qué sigue. El diseño completo está en [`rediseno-ux.md`](rediseno-ux.md); los datos de producción, en su sección 9.
+> Última actualización: **29/12/2026**. Este archivo es el punto de partida para retomar: qué está en producción, cómo se verificó, qué medir y qué sigue. El diseño completo está en [`rediseno-ux.md`](rediseno-ux.md); los datos de producción, en su sección 9.
 
 Prototipo clickeable (privado, se comparte desde su menú *Share*): https://claude.ai/artifact/RwnySzAF5dwFW1i3vFZDky
 
@@ -9,8 +9,9 @@ Prototipo clickeable (privado, se comparte desde su menú *Share*): https://clau
 - **En producción:** 0a (bajas propias, espera, menús), migración 020, 0c (finalizar solo, prendido a 240 min), barra inferior (1b, adelantada), 0d (Repetir por franja) y 0b (hojas, diálogos, menús y avisos en una sola primitiva, desde el 18/10).
 - **Deployada y apagada:** 1a (pantalla del partido `/p/:id`, "Me anoto" de un toque), en producción desde el 19/10 (`609e836`) detrás de dos flags apagados: la gente todavía no la ve. Ver "1a" abajo.
 - **Deployadas detrás de los flags de la 1a (26/10):** las fichas de jugador con puntaje también en `/p/:id`. Ver "1a · fichas en `/p/:id`" abajo.
-- **Deployada y apagada (26/10):** **0e**, la baja cerca del partido la acepta un organizador. La 024 ya está corrida en Supabase y el código, en producción; falta prender `DROP_APPROVAL_ENABLED` en Railway. Ver "0e" abajo. Las fichas de `/p/:id` salieron en el mismo push, detrás de los flags de la 1a.
-- **En la rama `claude/confident-feynman-8bzh2m`, sin deployar (22/12):** revisión visual de Gestión, Perfil, fichas, Calendario y Votos, y dos arreglos que dejaban el Perfil de juego vacío. Ver "Revisión visual" abajo.
+- **En producción y prendida:** **0e**, la baja cerca del partido la acepta un organizador. Verificado en `/config` el 26/12: `dropApprovalEnabled: true`, 48 h. Ver "0e" abajo.
+- **En producción desde el 26/12 (PR #1, `ded1203`):** revisión visual de Gestión, Perfil, fichas, Calendario y Votos, y dos arreglos que dejaban el Perfil de juego vacío. Ver "Revisión visual" abajo.
+- **En la rama `claude/confident-feynman-8bzh2m`, sin deployar (29/12):** la pantalla Partido rehecha. Ver "Partido (vista clásica)" abajo.
 - **Lo próximo del plan:** prender los flags de la 1a (primero admins, después todos) → 2 (ciclo semanal) → 3b-1 (Claro y Oscuro a mano). Probar la 0b y la 1a en un iPhone real.
 - **Medición:** el **31/10** correr la consulta `SEGUIMIENTO` de [`consultas-comportamiento.sql`](consultas-comportamiento.sql) y comparar contra las metas de abajo.
 
@@ -130,7 +131,29 @@ ninguna. El martes 20/10 terminó 11/15. Plan, decisiones y desvíos: [`iteracio
 - `resueltas_antes_pct` ≥ 90%;
 - menos huecos por partido que el 20/10 (11/15) y el 22/10 (36/40).
 
-## Revisión visual (22/12, sin deployar)
+## Partido (vista clásica), 29/12, sin deployar
+
+A partir de dos capturas de un iPhone del organizador. Solo frontend, sin migraciones ni flags. Es la pantalla que ve
+todo el mundo mientras `MATCH_SCREEN_ENABLED` siga en `off`.
+
+**Qué fallaba:** cada jugador salía dos veces (foto sin nombre, y una fila donde el nombre competía con el nivel, el
+select "Mover…" y la cruz), así que a 393 px los nombres quedaban en "S…" o "Car…". Las canchas iban en un carrusel que
+las estiraba a todas al alto de la más larga.
+
+**Qué cambia en pantalla:**
+- **Un jugador, un lugar** (`src/features/home/CourtCard.jsx`): foto con el aro del nivel, nombre entero y nivel. Tocarlo
+  abre "Ver ficha", "Mover a <cancha>" (con su cupo, y deshabilitada si está llena o cerrada) y "Quitar del partido".
+  Quien no organiza va directo a la ficha. En escritorio se sigue pudiendo arrastrar.
+- **Las canchas van una debajo de la otra**, cada una con su alto. Los lugares libres son un solo casillero "+N libres".
+- **"Estás anotado · No puedo ir"** va al pie de la cancha propia. Con un lugar tomado ya no se ofrece anotarse en otra
+  cancha: el servidor lo rechazaba con 409.
+- Encabezado en una fila, y selector de partidos solo si hay más de uno.
+- **Gestión › Auditoría, Notificaciones y Torneos:** botones de 40 px o más, tildes, y cada campo con su etiqueta.
+
+**Verificación:** `e2e/home-courts.spec.ts` (nuevo) falla si un nombre se corta o una cancha se estira. Capturas a 320,
+393 y 1280 px con nombres largos, como jugador y como organizador, y a 393 px en WebKitGTK. Falta verla en un iPhone real.
+
+## Revisión visual (22/12, en producción desde el 26/12)
 
 A partir de capturas de un iPhone del organizador. Sin migraciones ni flags.
 
@@ -226,7 +249,7 @@ Correr `SEGUIMIENTO` (al final de [`consultas-comportamiento.sql`](consultas-com
 
 Detalle de cada iteración en [`rediseno-ux.md` §8.2 y §8.4](rediseno-ux.md).
 
-0. **0e · La baja la acepta un organizador**: deployada el 26/10 con el flag apagado (a pedido del organizador, antes de seguir con el rediseño). Falta prender `DROP_APPROVAL_ENABLED` en Railway y avisar al grupo. Ver "0e" arriba.
+0. **0e · La baja la acepta un organizador**: deployada el 26/10 y prendida (visto en `/config` el 26/12). Ver "0e" arriba.
 1. **0b · Hojas y menús**: en producción desde el 18/10. Falta probarla en un iPhone real (sobre todo con el teclado abierto).
 2. **1a · Pantalla del partido `/p/:id`**: deployada el 19/10 (`609e836`) con los flags apagados, junto con lo que quedó de la 0b (`?sheet=`, deslizar, `Menu`). Falta prender los flags (admins → todos) y probarla en un teléfono real. Ver "1a" arriba.
 3. **2 · Ciclo semanal** (1-1,5 semanas): Repetir también desde la pantalla del partido, votar en lote con "No lo vi" y la invitación al ranking, avisos dirigidos (incluido el de promoción desde la espera), y Gestión como lista en vez de 9 pestañas.

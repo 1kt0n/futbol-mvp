@@ -120,23 +120,6 @@ select:not([multiple]) {
   animation: shimmer 1.6s linear infinite;
 }
 
-/* ── Court carousel (horizontal snap) ────────────────── */
-.court-carousel {
-  display: flex;
-  gap: 1rem;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  padding-bottom: 0.5rem;
-}
-.court-carousel::-webkit-scrollbar { display: none; }
-.court-carousel-item {
-  flex-shrink: 0;
-  scroll-snap-align: start;
-  width: min(85vw, 380px);
-}
-
 /* ── Pull-to-refresh spinner ──────────────────────────── */
 @keyframes ptr-spin {
   to { transform: rotate(360deg); }

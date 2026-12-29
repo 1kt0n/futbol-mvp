@@ -2035,8 +2035,7 @@ function NotificationsTab() {
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-        Esta tab administra solo notificaciones informativas globales.
-        Las de votos pendientes son dinamicas y se generan automaticamente.
+        Estos avisos les llegan a todos. Los de votos pendientes se generan solos.
       </div>
 
       {localErr && (
@@ -2053,13 +2052,14 @@ function NotificationsTab() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
-          <h3 className="text-lg font-semibold">Crear Notificacion</h3>
-          <p className="mt-1 text-sm text-white/60">Se mostrara en la campana de todos los usuarios.</p>
+          <h3 className="text-lg font-semibold">Crear notificación</h3>
+          <p className="mt-1 text-sm text-white/60">Lo ven todos en la pantalla Avisos.</p>
 
           <form onSubmit={handleCreate} className="mt-4 space-y-4">
             <div>
-              <label className="block text-sm font-semibold mb-2">Titulo</label>
+              <label htmlFor="notif-title" className="block text-sm font-semibold mb-2">Título</label>
               <input
+                id="notif-title"
                 type="text"
                 value={formData.title}
                 onChange={(e) => setFormData({ ...formData, title: e.target.value })}
@@ -2070,8 +2070,9 @@ function NotificationsTab() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold mb-2">Mensaje</label>
+              <label htmlFor="notif-message" className="block text-sm font-semibold mb-2">Mensaje</label>
               <textarea
+                id="notif-message"
                 value={formData.message}
                 onChange={(e) => setFormData({ ...formData, message: e.target.value })}
                 required
@@ -2082,8 +2083,9 @@ function NotificationsTab() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold mb-2">Action URL (opcional)</label>
+              <label htmlFor="notif-link" className="block text-sm font-semibold mb-2">Link (opcional)</label>
               <input
+                id="notif-link"
                 type="url"
                 value={formData.action_url}
                 onChange={(e) => setFormData({ ...formData, action_url: e.target.value })}
@@ -2094,8 +2096,9 @@ function NotificationsTab() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold mb-2">Expira en (dias)</label>
+              <label htmlFor="notif-days" className="block text-sm font-semibold mb-2">Se borra en (días)</label>
               <input
+                id="notif-days"
                 type="number"
                 min={1}
                 max={30}
@@ -2106,9 +2109,9 @@ function NotificationsTab() {
             </div>
 
             <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-              <div className="text-xs font-semibold uppercase tracking-wide text-white/50">Preview</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-white/60">Vista previa</div>
               <div className="mt-2 rounded-xl border border-white/10 bg-black/30 p-3">
-                <div className="text-sm font-semibold text-white">{formData.title.trim() || 'Titulo de ejemplo'}</div>
+                <div className="text-sm font-semibold text-white">{formData.title.trim() || 'Título de ejemplo'}</div>
                 <div className="mt-1 whitespace-pre-line text-xs text-white/70">
                   {formData.message.trim() || 'Mensaje de ejemplo para la campana.'}
                 </div>
@@ -2118,7 +2121,7 @@ function NotificationsTab() {
                       Abrir
                     </span>
                   )}
-                  <span className="text-[11px] text-white/50">Expira en {previewDays} dias</span>
+                  <span className="text-[11px] text-white/50">Se borra en {previewDays} días</span>
                 </div>
               </div>
             </div>
@@ -2147,6 +2150,7 @@ function NotificationsTab() {
             <h3 className="text-lg font-semibold">Historial</h3>
             <div className="flex items-center gap-2">
               <select
+                aria-label="Qué notificaciones ver"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-white/20"
@@ -2212,7 +2216,7 @@ function NotificationsTab() {
                       <button
                         onClick={() => setConfirmTarget(item)}
                         disabled={deactivatingId === item.id}
-                        className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-40"
+                        className={cn(BTN_DANGER, "px-3 text-sm")}
                       >
                         {deactivatingId === item.id ? 'Desactivando...' : 'Desactivar'}
                       </button>
@@ -2314,7 +2318,7 @@ function EventForm({
           className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-white/20"
         />
         <p className="mt-1 text-xs text-white/60">
-          Se muestra en el detalle del evento y en "Mi Calendario".
+          Se muestra en el detalle del evento y en el Calendario.
         </p>
       </div>
       <div>
@@ -2368,7 +2372,7 @@ function EventForm({
           <span className="text-sm text-white/80">
             <span className="font-semibold">Mostrar en el calendario de todos</span>
             <span className="block text-xs text-white/60 mt-0.5">
-              Aparecera en "Mi Calendario" de todos los jugadores con boton para anotarse.
+              Les aparece en el Calendario a todos, con un botón para anotarse.
             </span>
           </span>
         </label>
@@ -3103,7 +3107,7 @@ function CalendarAdminTab({ setToast, setErr }) {
         <div>
           <h3 className="text-lg font-bold text-white">Anuncios del calendario</h3>
           <p className="text-sm text-white/50">
-            Entradas informativas visibles para todos en "Mi Calendario".
+            Los ven todos en el Calendario.
           </p>
         </div>
         <div className="flex items-center gap-2">

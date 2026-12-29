@@ -7,15 +7,16 @@ import { can } from "./permissions/can.js";
 import { handleAuthFailure, notifyActorChanged } from "./authSession.js";
 import { dateTimeLabel } from "./dates.js";
 import { cn } from "./design/cn.js";
+import { BTN_SECONDARY } from "./design/ui/buttons.js";
 import { Dialog, toast } from "./design/ui/overlay/index.js";
 import { usePullToRefresh } from "./design/usePullToRefresh.js";
 import VotesNotice from "./features/avisos/VotesNotice.jsx";
+import CourtCard, { SkeletonCourtCard } from "./features/home/CourtCard.jsx";
 import { pickNextEvent } from "./features/match/pickNextEvent.js";
-import { InvitedByChip, PlayerCardSheet } from "./features/playerCard/PlayerCardSheet.jsx";
-import { PLAYER_LEVEL_LABELS, initials } from "./features/playerCard/playerLabels.js";
+import { PlayerCardSheet } from "./features/playerCard/PlayerCardSheet.jsx";
 import { usePlayerCards } from "./features/playerCard/usePlayerCards.js";
-import { DropAcceptedNotice, DropPendingChip, DropRequestStatus } from "./features/drops/DropParts.jsx";
-import { dropStateOf, isDenied, isDropNeedsApproval, isPending } from "./features/drops/dropRule.js";
+import { DropAcceptedNotice } from "./features/drops/DropParts.jsx";
+import { dropStateOf, isDropNeedsApproval, isPending } from "./features/drops/dropRule.js";
 import { useDropFlow } from "./features/drops/useDropFlow.jsx";
 
 const API_BASE = (
@@ -24,11 +25,6 @@ const API_BASE = (
   ""
 ).trim(); // default: same-origin
 const BRAND_LOGO_URL = "/tercertiempo_escudo_3d.png";
-const LEVEL_RING = {
-  INICIAL: "ring-2 ring-blue-400",
-  RECREATIVO: "ring-2 ring-emerald-400",
-  COMPETITIVO: "ring-2 ring-amber-400",
-};
 const ATTRIBUTE_LABELS = {
   EQUIPO: "Juego en equipo",
   VISION: "Vision",
@@ -204,299 +200,10 @@ function Banner({ kind = "info", title, children, onClose }) {
   );
 }
 
-function StatPill({ label, value, tone = "neutral" }) {
-  const map = {
-    neutral: "border-white/10 bg-white/5 text-white/80",
-    good: "border-emerald-400/20 bg-emerald-400/10 text-emerald-50",
-    warn: "border-amber-400/20 bg-amber-400/10 text-amber-50",
-    bad: "border-rose-400/20 bg-rose-400/10 text-rose-50",
-  };
-
-  return (
-    <div className={cn("inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs", map[tone])}>
-      <span className="text-white/60">{label}</span>
-      <span className="font-semibold">{value}</span>
-    </div>
-  );
-}
-
-// ── Skeleton shimmer card ──────────────────────────────────────────────────
-function SkeletonCourtCard() {
-  return (
-    <div className="court-carousel-item rounded-3xl border border-white/10 bg-white/5 p-4">
-      <div className="skeleton h-5 w-2/3 rounded-lg" />
-      <div className="skeleton mt-2 h-1 w-full rounded-full" />
-      <div className="mt-4 grid grid-cols-5 gap-2">
-        {Array.from({ length: 10 }).map((_, i) => (
-          <div key={i} className="skeleton aspect-square rounded-full" />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ── Individual avatar slot ─────────────────────────────────────────────────
-function AvatarSlot({ player, canRegister, courtId, isFirstEmpty, isAdmin, dragRef, onRegisterSelf, onPlayerClick }) {
-  if (player) {
-    const ringClass = LEVEL_RING[player.player_level] || "ring-1 ring-white/15";
-    return (
-      <button
-        className={cn(
-          "aspect-square w-full rounded-full overflow-hidden relative transition-transform active:scale-95",
-          ringClass,
-          isAdmin ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
-        )}
-        draggable={isAdmin}
-        onDragStart={isAdmin ? () => { dragRef.current = { regId: player.registration_id, fromCourtId: courtId }; } : undefined}
-        onClick={() => onPlayerClick?.(courtId, player)}
-        title={
-          player.type === "GUEST"
-            ? `${player.name} — invitado de ${player.created_by_name || "alguien sin registrar"}`
-            : player.name
-        }
-      >
-        {player.avatar_url ? (
-          <img src={player.avatar_url} alt={player.name} className="w-full h-full object-cover" />
-        ) : (
-          <div className="w-full h-full grid place-items-center bg-white/10 text-[10px] font-bold text-white select-none">
-            {initials(player.name)}
-          </div>
-        )}
-      </button>
-    );
-  }
-
-  if (canRegister) {
-    return (
-      <button
-        {...(isFirstEmpty ? { "data-testid": `court-register-${courtId}` } : {})}
-        onClick={() => { navigator.vibrate?.(30); onRegisterSelf(courtId, true); }}
-        className="aspect-square w-full rounded-full border-2 border-dashed border-white/20 hover:border-emerald-400/50 hover:bg-emerald-400/5 transition-colors flex flex-col items-center justify-center leading-none text-white/45"
-        aria-label="Libre · Anotarme acá"
-      >
-        <span className="text-base font-semibold">+</span>
-        <span className="mt-0.5 text-[10px] font-semibold">Libre</span>
-      </button>
-    );
-  }
-
-  return (
-    <div className="aspect-square w-full rounded-full bg-white/5 border border-white/8" />
-  );
-}
-
-// ── Slot grid (capacity slots) ─────────────────────────────────────────────
-function SlotGrid({ court, canRegister, isAdmin, dragRef, onRegisterSelf, onPlayerClick }) {
-  let firstEmptySet = false;
-  return (
-    <div className="mt-4 grid grid-cols-5 gap-2">
-      {Array.from({ length: court.capacity }).map((_, i) => {
-        const player = court.players[i] || null;
-        const isEmpty = !player;
-        const isFirstEmpty = isEmpty && !firstEmptySet && canRegister;
-        if (isFirstEmpty) firstEmptySet = true;
-        return (
-          <AvatarSlot
-            key={i}
-            player={player}
-            canRegister={canRegister}
-            courtId={court.court_id}
-            isFirstEmpty={isFirstEmpty}
-            isAdmin={isAdmin}
-            dragRef={dragRef}
-            onRegisterSelf={onRegisterSelf}
-            onPlayerClick={onPlayerClick}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-// ── Court card (spatial layout) ────────────────────────────────────────────
-function CourtCard({
-  court, courts, busy, eventStatus, onRegisterSelf, onCancel, onMove, onPlayerClick,
-  isAdmin, dragRef, viewerId, viewerRegistered, dropBusy, onAskDrop, onWithdrawDrop,
-}) {
-  const pct = court.capacity > 0 ? Math.round((court.occupied / court.capacity) * 100) : 0;
-  const canRegister = eventStatus === "OPEN" && court.is_open;
-  const [dragOver, setDragOver] = useState(false);
-
-  function handleDrop() {
-    setDragOver(false);
-    if (!dragRef?.current) return;
-    const { regId, fromCourtId } = dragRef.current;
-    dragRef.current = null;
-    if (fromCourtId !== court.court_id) onMove(regId, court.court_id);
-  }
-
-  return (
-    <div
-      className={cn(
-        "court-carousel-item rounded-3xl border bg-white/5 p-4 shadow-xl shadow-black/20 transition-all",
-        dragOver && isAdmin ? "border-emerald-400/50 bg-emerald-400/5" : "border-white/10"
-      )}
-      data-testid={`court-card-${court.court_id}`}
-      onDragOver={isAdmin ? (e) => { e.preventDefault(); setDragOver(true); } : undefined}
-      onDragLeave={isAdmin ? () => setDragOver(false) : undefined}
-      onDrop={isAdmin ? handleDrop : undefined}
-    >
-      {/* ── Header ── */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="truncate text-base font-semibold text-white">{court.name}</div>
-          <div className="mt-0.5 flex items-center gap-2 text-xs text-white/50">
-            <span>{court.occupied}/{court.capacity}</span>
-            {!court.is_open && <span className="text-rose-400">Cerrada</span>}
-          </div>
-        </div>
-        <div className={cn(
-          "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold",
-          pct >= 100 ? "bg-rose-400/20 text-rose-300" :
-          pct >= 80  ? "bg-amber-400/20 text-amber-300" :
-                       "bg-emerald-400/20 text-emerald-300"
-        )}>
-          {court.available > 0 ? `${court.available} libre${court.available !== 1 ? "s" : ""}` : "Llena"}
-        </div>
-      </div>
-
-      {/* ── Progress bar ── */}
-      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-black/20">
-        <div
-          className={cn(
-            "h-full rounded-full transition-all duration-500",
-            pct >= 100 ? "bg-rose-400" : pct >= 80 ? "bg-amber-300" : "bg-emerald-300"
-          )}
-          style={{ width: `${Math.min(pct, 100)}%` }}
-        />
-      </div>
-
-      {/* ── Avatar slot grid ── */}
-      <SlotGrid
-        court={court}
-        canRegister={canRegister}
-        isAdmin={isAdmin}
-        dragRef={dragRef}
-        onRegisterSelf={onRegisterSelf}
-        onPlayerClick={onPlayerClick}
-      />
-
-      {canRegister && court.available > 0 && !viewerRegistered && (
-        <button
-          type="button"
-          data-testid={`court-register-cta-${court.court_id}`}
-          onClick={() => { navigator.vibrate?.(30); onRegisterSelf(court.court_id, true); }}
-          className="mt-3 w-full rounded-2xl border-2 border-dashed border-emerald-400/40 bg-emerald-400/5 px-4 py-2.5 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-400/10"
-        >
-          Libre · Anotarme acá
-        </button>
-      )}
-
-      {/* ── Compact player list (E2E testids + controles según quién mira) ── */}
-      {court.players.length > 0 && (
-        <div className="mt-3 space-y-1.5">
-          {court.players.map((p) => {
-            // isAdmin = puede gestionar esta cancha (registrations.manage o capitán).
-            const isMe = !!viewerId && p.type === "USER" && p.user_id === viewerId;
-            const isMyGuest = !!viewerId && p.type === "GUEST" && p.created_by_user_id === viewerId;
-            // 0e: baja pedida (propia o de un invitado propio). Con la pedida PENDING no se
-            // ofrece "No puedo ir"/"Quitar": la fila muestra el estado y "Al final voy".
-            const drop = isMe || isMyGuest ? dropStateOf(p) : null;
-            const dropRequest = drop?.request;
-            const showDropStatus = isPending(dropRequest) || isDenied(dropRequest);
-            // Si ya no hace falta pedirla (regla apagada, fuera de la ventana), "No puedo ir"
-            // vuelve: la baja libre retira la pedida (WITHDRAWN).
-            const canRemove = (isMe || isMyGuest || isAdmin) && !(drop?.needsApproval && isPending(dropRequest));
-            const canMoveHere = isAdmin && courts.length > 1;
-            return (
-            <div
-              key={p.registration_id}
-              data-testid={`player-row-${p.registration_id}`}
-              className="flex items-center gap-2 rounded-xl border border-white/5 bg-black/10 px-2.5 py-1.5 cursor-pointer hover:bg-black/20 transition-colors"
-              onClick={() => onPlayerClick?.(court.court_id, p)}
-            >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-white/70 truncate">{p.name}</span>
-                  {p.drop_pending && (
-                    <span className="shrink-0" data-testid={`player-drop-pending-${p.registration_id}`}>
-                      <DropPendingChip />
-                    </span>
-                  )}
-                  {p.type === "USER" && p.player_level && (
-                    <span className="shrink-0 text-[11px] text-white/60">
-                      {PLAYER_LEVEL_LABELS[p.player_level] || p.player_level}
-                    </span>
-                  )}
-                </div>
-                {p.type === "GUEST" && (
-                  <InvitedByChip
-                    name={p.created_by_name}
-                    className="mt-1"
-                    data-testid={`player-invited-by-${p.registration_id}`}
-                  />
-                )}
-                {showDropStatus && (
-                  // Los botones del estado no abren la ficha del jugador (el click de la fila).
-                  <div
-                    className="mt-1"
-                    data-testid={`player-drop-status-${p.registration_id}`}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <DropRequestStatus
-                      request={dropRequest}
-                      guestName={isMe ? undefined : shortName(p.name)}
-                      busy={busy || dropBusy}
-                      onWithdraw={() => onWithdrawDrop?.(p, isMe)}
-                      onAskAgain={drop.needsApproval ? () => onAskDrop?.(p, isMe) : undefined}
-                    />
-                  </div>
-                )}
-              </div>
-              {canMoveHere && (
-                <select
-                  disabled={busy}
-                  defaultValue=""
-                  data-testid={`player-move-select-${p.registration_id}`}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => {
-                    e.stopPropagation();
-                    const toCourtId = e.target.value;
-                    if (toCourtId) onMove(p.registration_id, toCourtId);
-                    e.target.value = "";
-                  }}
-                  className="rounded-lg border border-white/10 bg-black/20 px-2 py-1.5 text-xs text-white/70 max-w-[110px] disabled:opacity-40 focus:outline-none"
-                  title="Mover"
-                >
-                  <option value="">Mover…</option>
-                  {courts.filter((x) => x.court_id !== court.court_id).map((x) => (
-                    <option key={x.court_id} value={x.court_id}>{x.name}</option>
-                  ))}
-                </select>
-              )}
-              {canRemove && (
-                <button
-                  disabled={busy}
-                  data-testid={`player-cancel-${p.registration_id}`}
-                  onClick={(e) => { e.stopPropagation(); onCancel(p, { court, isMe }); }}
-                  className="shrink-0 rounded-lg border border-white/10 bg-black/20 px-2.5 py-1.5 text-xs font-semibold text-white/70 hover:bg-white/10 disabled:opacity-40"
-                >
-                  {isMe ? "No puedo ir" : "Quitar"}
-                </button>
-              )}
-            </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // =========================
 // EXPORTS FOR ADMIN PANEL
 // =========================
-export { cn, apiFetch, Banner, StatPill };
+export { cn, apiFetch, Banner };
 
 // =========================
 // APP
@@ -1032,6 +739,9 @@ export default function App() {
   }
 
   async function moveReg(registrationId, toCourtId) {
+    const courts = data?.courts || [];
+    const player = courts.flatMap((c) => c.players).find((p) => p.registration_id === registrationId);
+    const to = courts.find((c) => c.court_id === toCourtId);
     setErr("");
     setBusy(true);
     try {
@@ -1039,7 +749,7 @@ export default function App() {
         method: "POST",
         body: { to_court_id: toCourtId },
       });
-      toast({ kind: "success", title: "Movido", text: "La inscripción cambió de cancha." });
+      toast({ title: `${shortName(player?.name) || "El jugador"} pasó a ${to?.name || "la otra cancha"}` });
       await load();
     } catch (e) {
       setErr(e.message);
@@ -1150,44 +860,40 @@ export default function App() {
     <>
     <div className="page-enter app-page">
       <div className="mx-auto max-w-6xl px-4 py-6">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-3">
-            <img
-              src={BRAND_LOGO_URL}
-              alt="Tercer Tiempo FC"
-              className="h-12 w-12 rounded-3xl bg-white/10 object-cover p-1"
-            />
-            <div>
-              <div className="text-xl font-semibold">Tercer Tiempo FC (Canchas)</div>
-              {showDebug && (
-                <div className="mt-0.5 break-all text-xs text-white/60 sm:text-sm">
-                  Actor: <code className="text-white/80">{actorUserId}</code>
-                </div>
-              )}
-            </div>
+        <header className="flex items-center gap-3">
+          <img src={BRAND_LOGO_URL} alt="" className="h-10 w-10 shrink-0 rounded-2xl bg-white/10 object-cover p-1" />
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-lg font-semibold">Tercer Tiempo FC</h1>
+            {showDebug && (
+              <div className="mt-0.5 break-all text-xs text-white/60 sm:text-sm">
+                Actor: <code className="text-white/80">{actorUserId}</code>
+              </div>
+            )}
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <StatPill
-              label="Total"
-              value={`${totalOcc}/${totalCap}`}
-              tone={totalOcc >= totalCap && totalCap > 0 ? "warn" : "neutral"}
-            />
-            <InstallPwaButton />
-            <button
-              onClick={load}
-              disabled={busy}
-              data-testid="app-refresh-btn"
-              className={cn(
-                "rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white",
-                "hover:bg-white/10",
-                "disabled:cursor-not-allowed disabled:opacity-40"
-              )}
+          <InstallPwaButton className="shrink-0" />
+          <button
+            type="button"
+            onClick={load}
+            disabled={busy}
+            aria-label={busy ? "Actualizando" : "Actualizar"}
+            title="Actualizar"
+            data-testid="app-refresh-btn"
+            className="focus-ring -mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white/75 hover:bg-white/10 hover:text-white disabled:opacity-60"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={cn("h-5 w-5", busy && "motion-safe:animate-spin")}
             >
-              {busy ? "Actualizando…" : "Actualizar"}
-            </button>
-          </div>
-        </div>
+              <path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" />
+            </svg>
+          </button>
+        </header>
 
         {err ? (
           <Banner kind="error" title="Error" onClose={() => setErr("")}>
@@ -1197,33 +903,28 @@ export default function App() {
 
         <VotesNotice count={pendingRatingsCount} className="mt-4" />
 
-        {openEvents.length > 0 && (
-          <div className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-3">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/50">Eventos disponibles</div>
-            <div className="flex flex-wrap gap-2">
-              {openEvents.map((ev) => (
-                <button
-                  key={ev.id}
-                  onClick={() => selectEvent(ev.id)}
-                  data-testid={`app-event-select-${ev.id}`}
-                  className={cn(
-                    "rounded-xl px-3 py-2 text-sm font-semibold transition-colors",
-                    ev.id === selectedEventId
-                      ? "border border-emerald-400/60 bg-emerald-400/10 text-white"
-                      : "border border-white/10 bg-white/5 text-white/80 hover:bg-white/10"
-                  )}
-                >
-                  {ev.title}
-                  <span className={cn(
-                    "ml-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
-                    ev.status === "OPEN" ? "bg-emerald-400/20 text-emerald-300" : "bg-amber-400/20 text-amber-300"
-                  )}>
-                    {ev.status === "OPEN" ? "Abierto" : "Cerrado"}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
+        {/* Con un solo partido abierto no hay nada que elegir. */}
+        {openEvents.some((ev) => ev.id !== selectedEventId) && (
+          <nav aria-label="Partidos" className="mt-4 flex flex-wrap gap-2">
+            {openEvents.map((ev) => (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => selectEvent(ev.id)}
+                aria-pressed={ev.id === selectedEventId}
+                data-testid={`app-event-select-${ev.id}`}
+                className={cn(
+                  "focus-ring min-h-[44px] max-w-full break-words rounded-xl border px-3 py-2 text-left text-sm font-semibold leading-snug transition-colors",
+                  ev.id === selectedEventId
+                    ? "border-emerald-400/60 bg-emerald-400/10 text-white"
+                    : "border-white/10 bg-white/5 text-white/80 hover:bg-white/10"
+                )}
+              >
+                {ev.title}
+                {ev.status !== "OPEN" && <span className="ml-2 font-normal text-amber-300">Cerrado</span>}
+              </button>
+            ))}
+          </nav>
         )}
 
         {!event ? (
@@ -1239,31 +940,24 @@ export default function App() {
               className="mt-5"
             />
 
-            <div className="mt-5 rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl shadow-black/10">
-              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                <div className="min-w-0">
-                  <div className="truncate text-lg font-semibold text-white" data-testid="event-active-title">{event.title}</div>
-                  <div className="mt-1 text-sm text-white/60">{event.location_name}</div>
-                  <div className="mt-1 text-sm text-white/60">Empieza: {dateTimeLabel(event.starts_at)}</div>
-                  {event.description && (
-                    <p
-                      className="mt-2 whitespace-pre-line text-sm text-white/70"
-                      data-testid="event-active-description"
-                    >
-                      {event.description}
-                    </p>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2" data-testid="event-active-header">
-                  <StatPill
-                    label="Estado"
-                    value={event.status === "OPEN" ? "Abierto" : event.status === "CLOSED" ? "Cerrado" : event.status}
-                    tone={event.status === "OPEN" ? "good" : "warn"}
-                  />
-                  <StatPill label="Canchas" value={courts.length} />
-                </div>
-              </div>
-            </div>
+            <section className="mt-5" data-testid="event-active-header">
+              <h2 className="break-words text-2xl font-semibold leading-tight" data-testid="event-active-title">{event.title}</h2>
+              <p className="mt-1 text-base text-white/75">
+                {[dateTimeLabel(event.starts_at), event.location_name].filter(Boolean).join(" · ")}
+              </p>
+              <p className="mt-1 text-base font-semibold tabular-nums">
+                {totalOcc}/{totalCap} anotados
+                {waitlist.length > 0 && <span className="font-normal text-white/75"> · {waitlist.length} en espera</span>}
+              </p>
+              {event.description && (
+                <p
+                  className="mt-2 max-w-prose whitespace-pre-line text-sm text-white/75"
+                  data-testid="event-active-description"
+                >
+                  {event.description}
+                </p>
+              )}
+            </section>
 
             {event.status === "CLOSED" && (
               <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200" data-testid="event-closed-banner">
@@ -1283,15 +977,20 @@ export default function App() {
 
             {/* Skeleton during initial load */}
             {!event && busy && (
-              <div className="mt-5 court-carousel">
+              <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
                 <SkeletonCourtCard />
                 <SkeletonCourtCard />
               </div>
             )}
 
-            {/* Court carousel */}
+            {courts.some((c) => c.players.length > 0 && canManageCourt(c.court_id)) && (
+              <p className="mt-4 text-sm text-white/65">Tocá a un jugador para moverlo o quitarlo.</p>
+            )}
+
+            {/* Canchas: una debajo de la otra, cada una con su alto. De costado se veía una sola
+                y las cortas quedaban estiradas hasta la más larga. */}
             <div
-              className="mt-5 court-carousel"
+              className="mt-3 grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3"
               {...ptrHandlers}
             >
               {courts.map((c) => (
@@ -1301,11 +1000,11 @@ export default function App() {
                   courts={courts}
                   busy={busy}
                   eventStatus={event.status}
-                  onRegisterSelf={(courtId) => setConfirmCourtId(courtId)}
+                  onRegisterSelf={setConfirmCourtId}
                   onCancel={askCancel}
                   onMove={moveReg}
                   onPlayerClick={handleOpenPlayerCard}
-                  isAdmin={canManageCourt(c.court_id)}
+                  canManage={canManageCourt(c.court_id)}
                   dragRef={dragRef}
                   viewerId={viewerId}
                   viewerRegistered={viewerRegistered}
@@ -1324,7 +1023,7 @@ export default function App() {
 
                 {canJoinWaitlist && (
                   <div className="mt-3">
-                    <div className="text-sm text-white/70">Partido completo ({totalOcc}/{totalCap}).</div>
+                    <div className="text-sm text-white/70">No quedan lugares. Si alguien se baja, entrás solo.</div>
                     <button
                       type="button"
                       disabled={busy}
@@ -1344,17 +1043,17 @@ export default function App() {
                 )}
 
                 {waitlist.length > 0 && (
-                  <ol className="mt-3 space-y-1.5">
+                  <ol className="mt-3">
                     {waitlist.map((w, i) => {
                       const isMe = !!viewerId && w.type === "USER" && w.user_id === viewerId;
                       return (
                         <li
                           key={w.registration_id}
                           data-testid={`waitlist-row-${w.registration_id}`}
-                          className="flex items-center gap-2 rounded-xl border border-white/5 bg-black/10 px-2.5 py-1.5"
+                          className="flex min-h-[44px] items-center gap-3 border-t border-white/10 py-2 first:border-t-0"
                         >
-                          <span className="w-7 shrink-0 text-xs text-white/40">{i + 1}.º</span>
-                          <span className="flex-1 truncate text-sm text-white/80">
+                          <span className="w-6 shrink-0 text-sm tabular-nums text-white/60">{i + 1}.º</span>
+                          <span className="min-w-0 flex-1 break-words text-base">
                             {w.name}{isMe ? " (vos)" : ""}
                           </span>
                           {(isMe || canManageReg) && (
@@ -1363,9 +1062,9 @@ export default function App() {
                               disabled={busy}
                               data-testid={`waitlist-cancel-${w.registration_id}`}
                               onClick={() => setPendingCancel({ reg: w, court: null, isMe, inWaitlist: true })}
-                              className="shrink-0 rounded-lg border border-white/10 bg-black/20 px-2.5 py-1.5 text-xs font-semibold text-white/70 hover:bg-white/10 disabled:opacity-40"
+                              className={cn(BTN_SECONDARY, "shrink-0 px-3 text-sm")}
                             >
-                              {isMe ? "Salir de la espera" : "Quitar"}
+                              {isMe ? "Salir" : "Quitar"}
                             </button>
                           )}
                         </li>
@@ -1382,7 +1081,7 @@ export default function App() {
                   <div className="text-base font-semibold">Anotar invitado</div>
                   <div className="mt-1 text-sm text-white/60" data-testid="guest-limit-hint">
                     {canManageReg
-                      ? "Sin sobrecupo."
+                      ? "Sin límite, mientras haya lugar en la cancha."
                       : guestLimitReached
                         ? `Llegaste al máximo de ${guestLimit} invitados para este partido.`
                         : `Podés sumar hasta ${guestLimit} invitados. Te quedan ${guestLimit - myGuestCount}.`}
